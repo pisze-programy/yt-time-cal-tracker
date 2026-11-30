@@ -12,6 +12,7 @@ filters/scores low-quality videos in feeds, search results and the sidebar.
 | Score badge | `scoreBadge` | Colored quality badge on video tiles (feed, search, sidebar). |
 | Watch stats | `watchStats` | Views / likes / age / comments + ER, VPH and score on the watch page. |
 | Monetization | `monetization` | Estimated earnings (watch-time anchored) + a SocialBlade link on the watch page. |
+| Hide Playables | `hidePlayables` | Hides the YouTube Playables ("Pokój gier") shelf on the home feed and its sidebar link via CSS. |
 
 All modules default to **ON**, are independent, and are toggled in `feature-flags.js`.
 Scope: home feed, search, sidebar, watch page. Shorts are intentionally out of scope.
@@ -61,6 +62,7 @@ window.YTCAL_FEATURES = {
   watchStats: true,
   monetization: true,
   timeTracker: true,
+  hidePlayables: true,
   thresholds: {
     minViewsForScore: 100,
     lowQualityMaxViews: 100,

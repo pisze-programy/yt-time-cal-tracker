@@ -11,6 +11,8 @@ window.YTCAL_FEATURES = {
   monetization: true,
   // Tracks watch time and syncs it to Google Calendar.
   timeTracker: true,
+  // Hides the "Playables" ("Pokój gier") shelf on the home feed and its sidebar link.
+  hidePlayables: true,
   // Second-row verdict chips under the home chip bar. Each chip toggles blur for
   // one verdict; verdicts listed here start switched OFF (blurred).
   verdictFilter: true,

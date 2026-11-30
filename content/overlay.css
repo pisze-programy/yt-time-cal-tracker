@@ -425,3 +425,16 @@ html.ytcal-idle .ytcal-filter-bar {
   fill: currentColor;
   pointer-events: none;
 }
+
+/* Hide YouTube Playables ("Pokój gier") shelf on the home feed and sidebar entry.
+   Pure CSS :has() avoids mutating YouTube's recycled Polymer DOM nodes. */
+html.ytcal-hide-playables ytd-rich-section-renderer[page-subtype="home"]:has(
+  ytd-mini-game-card-view-model,
+  mini-game-card-view-model,
+  ytd-rich-item-renderer[is-mini-game-card-shelf],
+  a[href^="/playables"]
+),
+html.ytcal-hide-playables ytd-guide-entry-renderer:has(a[href^="/playables"]),
+html.ytcal-hide-playables ytd-mini-guide-entry-renderer:has(a[href^="/playables"]) {
+  display: none !important;
+}

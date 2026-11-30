@@ -20,7 +20,16 @@
     return F[key] !== false;
   }
 
+  function applyRootFlags() {
+    const hidePlayables = enabled("hidePlayables");
+    if (document.documentElement) {
+      document.documentElement.classList.toggle("ytcal-hide-playables", hidePlayables);
+    }
+    if (hidePlayables) enabledKeys.push("hidePlayables");
+  }
+
   function boot() {
+    applyRootFlags();
     const registry = [
       ["timeTracker", YTCAL.TimeTrackerFeature],
       ["qualityFilter", YTCAL.QualityFilterFeature],

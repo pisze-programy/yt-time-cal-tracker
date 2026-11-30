@@ -558,5 +558,52 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
   eq(scheduledTimers.length, 0, "content.js: clears pending mutate timer on idle");
 }
 
+{
+  const vm = require("vm");
+
+  // 3. Playables hiding: root CSS flag toggles with hidePlayables and ITEM_SELECTOR skips mini-game cards.
+  ok(
+    c.ITEM_SELECTOR.includes("ytd-rich-item-renderer:not([is-mini-game-card-shelf])"),
+    "core.js: ITEM_SELECTOR excludes mini-game shelf items"
+  );
+
+  const bootWithFlags = (flags) => {
+    const toggled = {};
+    const ctx = vm.createContext({
+      performance: { now: () => 5000 },
+      setTimeout() { return 1; },
+      clearTimeout() {},
+      MutationObserver: class { observe() {} disconnect() {} },
+      Event: class { constructor(t) { this.type = t; } },
+      history: { pushState() {}, replaceState() {} },
+      document: {
+        documentElement: { classList: { toggle(name, force) { toggled[name] = Boolean(force); } } },
+        body: {},
+        hidden: true,
+        hasFocus: () => false,
+        addEventListener() {},
+      },
+      addEventListener() {},
+      dispatchEvent() {},
+      console: { log() {}, warn() {}, error() {} },
+      YTCAL_FEATURES: Object.assign(
+        { scoreBadge: false, timeTracker: false, qualityFilter: false, watchStats: false },
+        flags
+      ),
+      YTCAL: { core: { setViewportListener() {}, createScanContext: () => ({ items: [] }) } },
+    });
+    ctx.window = ctx;
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "content.js"), "utf8"), ctx);
+    return toggled;
+  };
+
+  eq(bootWithFlags({})["ytcal-hide-playables"], true, "content.js: ytcal-hide-playables defaults ON");
+  eq(
+    bootWithFlags({ hidePlayables: false })["ytcal-hide-playables"],
+    false,
+    "content.js: ytcal-hide-playables respects hidePlayables: false"
+  );
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

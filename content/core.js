@@ -132,7 +132,7 @@
   // ---------------------------------------------------------------------- DOM
 
   const ITEM_SELECTOR = [
-    "ytd-rich-item-renderer",
+    "ytd-rich-item-renderer:not([is-mini-game-card-shelf])",
     "ytd-video-renderer",
     "ytd-compact-video-renderer",
     "ytd-grid-video-renderer",
