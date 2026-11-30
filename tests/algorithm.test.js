@@ -605,5 +605,174 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
   );
 }
 
+{
+  // 4. Playlist / YouTube Mix detection and blur behavior in QualityFilterFeature.
+  const vm = require("vm");
+
+  const makeTile = ({ tagName = "YTD-RICH-ITEM-RENDERER", href = null, hostClass = "", hasStack = false } = {}) => {
+    const classes = new Set();
+    const children = [];
+    const tile = {
+      tagName,
+      dataset: {},
+      style: {},
+      classList: {
+        add(k) { classes.add(k); },
+        remove(k) { classes.delete(k); },
+        contains(k) { return classes.has(k); },
+        toggle(k, force) {
+          if (force === undefined) {
+            if (classes.has(k)) classes.delete(k);
+            else classes.add(k);
+          } else if (force) classes.add(k);
+          else classes.delete(k);
+        },
+      },
+      getAttribute() { return null; },
+      appendChild(node) {
+        node.remove = () => {
+          const i = children.indexOf(node);
+          if (i >= 0) children.splice(i, 1);
+        };
+        children.push(node);
+        return node;
+      },
+      querySelector(sel) {
+        if (sel === ".ytcal-overlay" || sel === ".ytcal-actions") {
+          const cls = sel.slice(1);
+          return children.find((ch) => ch.className === cls) || null;
+        }
+        if (sel.includes("yt-collection-thumbnail-view-model") && hasStack) return {};
+        if (sel.includes('a[href*="list="]') && href && href.includes("list=")) {
+          return { getAttribute: () => href };
+        }
+        if (sel.includes('a[href*="/watch?v="]') && href && href.includes("/watch?v=")) {
+          return { getAttribute: () => href };
+        }
+        if (sel.includes('a[href^="/playlist?"]') && href && href.startsWith("/playlist?")) {
+          return { getAttribute: () => href };
+        }
+        if (sel.includes('[class*="content-id-"]') && hostClass.includes("content-id-")) {
+          return { className: hostClass };
+        }
+        return null;
+      },
+    };
+    return tile;
+  };
+
+  const mixTile = makeTile({
+    href: "/watch?v=6nLfSN2u5gg&list=RD6nLfSN2u5gg&start_radio=1",
+    hostClass: "ytLockupViewModelHost ytLockupViewModelCollectionStack2 content-id-RD6nLfSN2u5gg",
+    hasStack: true,
+  });
+  const purePlaylistTile = makeTile({
+    href: "/playlist?list=PL1234567890",
+    hasStack: true,
+  });
+  const classOnlyMixTile = makeTile({
+    hostClass: "ytLockupViewModelHost content-id-RDabcdef12345",
+    hasStack: true,
+  });
+  const classicRadioTile = makeTile({
+    tagName: "YTD-RADIO-RENDERER",
+    href: "/watch?v=6nLfSN2u5gg&list=RD6nLfSN2u5gg&start_radio=1",
+  });
+  const normalVideoTile = makeTile({
+    href: "/watch?v=dQw4w9WgXcQ",
+  });
+  const playlistVideoRow = makeTile({
+    tagName: "YTD-PLAYLIST-VIDEO-RENDERER",
+    href: "/watch?v=dQw4w9WgXcQ&list=PL1234567890&index=1",
+  });
+
+  ok(c.isPlaylist(mixTile), "core.isPlaylist: YouTube Mix lockup -> true");
+  ok(c.isPlaylist(purePlaylistTile), "core.isPlaylist: regular stacked playlist -> true");
+  ok(c.isPlaylist(classicRadioTile), "core.isPlaylist: classic ytd-radio-renderer -> true");
+  ok(!c.isPlaylist(normalVideoTile), "core.isPlaylist: normal video tile -> false");
+  ok(!c.isPlaylist(playlistVideoRow), "core.isPlaylist: video row inside playlist page -> false");
+
+  eq(c.getPlaylistId(mixTile), "RD6nLfSN2u5gg", "core.getPlaylistId: Mix list param");
+  eq(c.getPlaylistId(purePlaylistTile), "PL1234567890", "core.getPlaylistId: /playlist?list= param");
+  eq(c.getPlaylistId(classOnlyMixTile), "RDabcdef12345", "core.getPlaylistId: content-id class fallback");
+  eq(c.getTileId(mixTile), "pl:RD6nLfSN2u5gg", "core.getTileId: playlist prefix separates Mix from video");
+  eq(c.getTileId(purePlaylistTile), "pl:PL1234567890", "core.getTileId: playlist-only tile gets stable key");
+  eq(c.getTileId(normalVideoTile), "dQw4w9WgXcQ", "core.getTileId: regular video uses videoId");
+
+  const runQualityFilter = ({ flags = {}, pathname = "/", tiles = [] }) => {
+    const makeDomNode = (tag) => {
+      const listeners = {};
+      return {
+        tagName: tag.toUpperCase(),
+        className: "",
+        children: [],
+        setAttribute() {},
+        appendChild(ch) { this.children.push(ch); return ch; },
+        append(...chs) { this.children.push(...chs); },
+        addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+        click() { (listeners.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {}, currentTarget: this })); },
+        querySelectorAll() { return []; },
+      };
+    };
+    const qfCtx = vm.createContext({
+      Date,
+      URL,
+      URLSearchParams,
+      Set,
+      WeakMap,
+      Map,
+      console: { log() {}, warn() {}, error() {} },
+      location: { origin: "https://www.youtube.com", pathname },
+      localStorage: { getItem: () => null, setItem() {} },
+      document: {
+        body: null,
+        createElement: (tag) => makeDomNode(tag),
+        createElementNS: (_ns, tag) => makeDomNode(tag),
+        querySelector: () => null,
+        contains: () => false,
+        addEventListener() {},
+      },
+      addEventListener() {},
+      YTCAL_FEATURES: Object.assign({ qualityFilter: true, verdictFilter: false }, flags),
+      YTCAL: { core: c },
+    });
+    qfCtx.window = qfCtx;
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "content", "tile-scanner.js"), "utf8"), qfCtx);
+    vm.runInContext(
+      fs.readFileSync(path.join(__dirname, "..", "content", "features", "quality-filter.js"), "utf8"),
+      qfCtx
+    );
+    const feat = new qfCtx.YTCAL.QualityFilterFeature();
+    const scanCtx = { items: tiles, getMeta: () => ({ views: null, ageHours: null, durationSec: null }) };
+    feat.scan(scanCtx);
+    return { feat, scanCtx };
+  };
+
+  // Blurs Mix + regular playlist by default on Home, and keeps Reveal state across rescans.
+  const homeMix = makeTile({ href: "/watch?v=6nLfSN2u5gg&list=RD6nLfSN2u5gg&start_radio=1", hasStack: true });
+  const homePl = makeTile({ href: "/playlist?list=PL1234567890", hasStack: true });
+  const { feat, scanCtx } = runQualityFilter({ flags: { blurPlaylists: true }, pathname: "/", tiles: [homeMix, homePl] });
+  ok(homeMix.classList.contains("ytcal-low-quality"), "quality-filter: blurs Mix tile on home");
+  ok(Boolean(homeMix.querySelector(".ytcal-overlay")), "quality-filter: attaches blur overlay to Mix tile");
+  ok(Boolean(homeMix.querySelector(".ytcal-actions")), "quality-filter: attaches reveal/dismiss actions to Mix tile");
+  ok(homePl.classList.contains("ytcal-low-quality"), "quality-filter: blurs regular stacked playlist tile on home");
+
+  // Clicking overlay reveals playlist-only tile and persists across subsequent scans.
+  homePl.querySelector(".ytcal-overlay").click();
+  ok(homePl.classList.contains("ytcal-revealed"), "quality-filter: clicking overlay reveals playlist tile");
+  feat.scan(scanCtx);
+  ok(homePl.classList.contains("ytcal-revealed"), "quality-filter: revealed playlist stays revealed on rescan");
+
+  // Respects blurPlaylists: false
+  const unblurredMix = makeTile({ href: "/watch?v=6nLfSN2u5gg&list=RD6nLfSN2u5gg&start_radio=1", hasStack: true });
+  runQualityFilter({ flags: { blurPlaylists: false }, pathname: "/", tiles: [unblurredMix] });
+  ok(!unblurredMix.classList.contains("ytcal-low-quality"), "quality-filter: respects blurPlaylists: false");
+
+  // Does not blur playlists on dedicated /feed/playlists page
+  const ownPl = makeTile({ href: "/playlist?list=PLown", hasStack: true });
+  runQualityFilter({ flags: { blurPlaylists: true }, pathname: "/feed/playlists", tiles: [ownPl] });
+  ok(!ownPl.classList.contains("ytcal-low-quality"), "quality-filter: skips playlist blur on /feed/playlists");
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

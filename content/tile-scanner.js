@@ -26,9 +26,14 @@
       ctx = ctx || core.createScanContext();
       const now = Date.now();
       for (const el of ctx.items) {
-        const videoId = core && typeof core.getVideoId === "function" ? core.getVideoId(el) : null;
+        const tileId =
+          core && typeof core.getTileId === "function"
+            ? core.getTileId(el)
+            : core && typeof core.getVideoId === "function"
+              ? core.getVideoId(el)
+              : null;
         const prev = seen.get(el);
-        const sameVideo = Boolean(prev && prev.videoId === videoId);
+        const sameVideo = Boolean(prev && prev.videoId === tileId);
         const intact = Boolean(shouldSkip && shouldSkip(el));
 
         if (sameVideo && prev && (!prev.rendered || intact)) {
@@ -38,7 +43,9 @@
         const meta = ctx.getMeta(el);
         if (handle) handle(el, meta, ctx);
         const rendered = Boolean(shouldSkip && shouldSkip(el));
-        seen.set(el, { at: now, settled: meta.views != null, videoId, rendered });
+        const settled =
+          meta.views != null || Boolean(core && typeof core.isPlaylist === "function" && core.isPlaylist(el));
+        seen.set(el, { at: now, settled, videoId: tileId, rendered });
       }
     };
   }

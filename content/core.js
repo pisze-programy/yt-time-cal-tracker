@@ -137,7 +137,22 @@
     "ytd-compact-video-renderer",
     "ytd-grid-video-renderer",
     "ytd-playlist-video-renderer",
+    "ytd-radio-renderer",
+    "ytd-compact-radio-renderer",
+    "ytd-playlist-renderer",
+    "ytd-compact-playlist-renderer",
     "yt-lockup-view-model",
+  ].join(",");
+
+  const PLAYLIST_TAG_RE = /^ytd-(?:compact-)?(?:playlist|radio)-renderer$/;
+  const PLAYLIST_MARKER_SELECTOR = [
+    "yt-collection-thumbnail-view-model",
+    "yt-collections-stack",
+    '[class*="ytLockupViewModelCollectionStack"]',
+    "ytd-playlist-thumbnail",
+    'a[href*="start_radio=1"]',
+    'a[href*="list=RD"]',
+    'a[href^="/playlist?"]',
   ].join(",");
 
   function findItems() {
@@ -148,11 +163,41 @@
     return !el.parentElement || !el.parentElement.closest(ITEM_SELECTOR);
   }
 
+  function isPlaylist(el) {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "ytd-playlist-video-renderer" || tag === "ytd-playlist-panel-video-renderer") {
+      return false;
+    }
+    if (PLAYLIST_TAG_RE.test(tag)) return true;
+    return typeof el.querySelector === "function" && !!el.querySelector(PLAYLIST_MARKER_SELECTOR);
+  }
+
+  function getPlaylistId(el) {
+    if (!el || typeof el.querySelector !== "function") return null;
+    const base = typeof location !== "undefined" ? location.origin : "https://www.youtube.com";
+    const a = el.querySelector('a[href*="list="]');
+    if (a) {
+      try {
+        const u = new URL(a.getAttribute("href"), base);
+        const list = u.searchParams.get("list");
+        if (list) return list;
+      } catch (_) {}
+    }
+    const host = el.querySelector('[class*="content-id-"]');
+    if (host && typeof host.className === "string") {
+      const m = host.className.match(/\bcontent-id-([\w-]+)/);
+      if (m) return m[1];
+    }
+    return null;
+  }
+
   function getVideoId(el) {
+    const base = typeof location !== "undefined" ? location.origin : "https://www.youtube.com";
     const a = el.querySelector('a[href*="/watch?v="], a[href*="/shorts/"]');
     if (a) {
       try {
-        const u = new URL(a.getAttribute("href"), location.origin);
+        const u = new URL(a.getAttribute("href"), base);
         const v = u.searchParams.get("v");
         if (v) return v;
         const m = u.pathname.match(/\/shorts\/([\w-]{6,})/);
@@ -160,6 +205,14 @@
       } catch (_) {}
     }
     return el.getAttribute("video-id") || null;
+  }
+
+  function getTileId(el) {
+    if (isPlaylist(el)) {
+      const pid = getPlaylistId(el) || getVideoId(el);
+      return pid ? `pl:${pid}` : null;
+    }
+    return getVideoId(el);
   }
 
   function isShort(el) {
@@ -1077,7 +1130,10 @@
     ITEM_SELECTOR,
     findItems,
     isOutermost,
+    isPlaylist,
+    getPlaylistId,
     getVideoId,
+    getTileId,
     isShort,
     extractMetadata,
     createScanContext,

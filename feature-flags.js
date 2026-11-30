@@ -13,6 +13,8 @@ window.YTCAL_FEATURES = {
   timeTracker: true,
   // Hides the "Playables" ("Pokój gier") shelf on the home feed and its sidebar link.
   hidePlayables: true,
+  // Blurs playlist and YouTube Mix tiles (stacked thumbnails) with reveal/dismiss actions.
+  blurPlaylists: true,
   // Second-row verdict chips under the home chip bar. Each chip toggles blur for
   // one verdict; verdicts listed here start switched OFF (blurred).
   verdictFilter: true,

@@ -23,6 +23,14 @@
     return !window.YTCAL_FEATURES || window.YTCAL_FEATURES.verdictFilter !== false;
   }
 
+  function blurPlaylistsOn() {
+    return !window.YTCAL_FEATURES || window.YTCAL_FEATURES.blurPlaylists !== false;
+  }
+
+  function isPlaylistsPage() {
+    return typeof location !== "undefined" && /\/playlists\/?$/i.test(location.pathname || "");
+  }
+
   function defaultHidden() {
     const f = window.YTCAL_FEATURES || {};
     return Array.isArray(f.verdictHiddenByDefault) ? f.verdictHiddenByDefault.slice() : ["Low"];
@@ -203,8 +211,14 @@
       this.#applyToAll();
     }
 
+    #tileKey(el) {
+      const core = YTCAL.core;
+      return typeof core.getTileId === "function" ? core.getTileId(el) : core.getVideoId(el);
+    }
+
     #clearBlur(el) {
       el.classList.remove("ytcal-low-quality");
+      delete el.dataset.ytcalReason;
       const overlay = el.querySelector(".ytcal-overlay");
       if (overlay) overlay.remove();
       const actions = el.querySelector(".ytcal-actions");
@@ -213,15 +227,30 @@
 
     #applyToTile(el, meta) {
       const core = YTCAL.core;
-      const id = core.getVideoId(el);
+      const isPlaylist = typeof core.isPlaylist === "function" && core.isPlaylist(el);
+      const id = this.#tileKey(el);
 
-      // If YouTube recycled a previously dismissed tile node for a new video, unhide it.
+      // If YouTube recycled a previously dismissed tile node for a new video/playlist, unhide it.
       if (el.dataset.ytcalDismissedId && el.dataset.ytcalDismissedId !== (id || "")) {
         delete el.dataset.ytcalDismissedId;
         if (el.style.display === "none") el.style.display = "";
       }
 
       el.classList.toggle("ytcal-revealed", Boolean(id && this.#revealed.has(id)));
+
+      if (isPlaylist) {
+        delete el.dataset.ytcalVerdict;
+        if (blurPlaylistsOn() && !isPlaylistsPage()) {
+          el.dataset.ytcalReason = "playlist";
+          el.classList.add("ytcal-low-quality");
+          if (!el.querySelector(".ytcal-actions")) {
+            this.#renderActions(el);
+          }
+        } else {
+          this.#clearBlur(el);
+        }
+        return;
+      }
 
       if (meta.views == null) {
         this.#clearBlur(el);
@@ -240,6 +269,7 @@
       el.dataset.ytcalVerdict = a.verdict;
 
       if (this.#isHidden(a.verdict)) {
+        delete el.dataset.ytcalReason;
         el.classList.add("ytcal-low-quality");
         if (!el.querySelector(".ytcal-actions")) {
           this.#renderActions(el);
@@ -267,7 +297,7 @@
       overlay.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        this.#reveal(el, YTCAL.core.getVideoId(el));
+        this.#reveal(el, this.#tileKey(el));
       });
 
       const actions = document.createElement("div");
@@ -281,7 +311,7 @@
       revealBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        this.#reveal(el, YTCAL.core.getVideoId(el));
+        this.#reveal(el, this.#tileKey(el));
       });
 
       const dismissBtn = document.createElement("button");
@@ -292,7 +322,7 @@
       dismissBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        this.#dismiss(el, YTCAL.core.getVideoId(el), e.currentTarget);
+        this.#dismiss(el, this.#tileKey(el), e.currentTarget);
       });
 
       actions.append(revealBtn, dismissBtn);
@@ -307,9 +337,16 @@
     }
 
     async #dismiss(el, id, btn) {
+      const core = YTCAL.core;
+      const feedbackId =
+        (typeof core.isPlaylist === "function" &&
+        core.isPlaylist(el) &&
+        typeof core.getPlaylistId === "function"
+          ? core.getPlaylistId(el)
+          : null) || core.getVideoId(el);
       try {
         if (btn) btn.disabled = true;
-        await YTCAL.feedback.sendNotInterested(el, id);
+        await YTCAL.feedback.sendNotInterested(el, feedbackId);
       } catch (err) {
         YTCAL.core.warn("dismiss failed", err);
       }

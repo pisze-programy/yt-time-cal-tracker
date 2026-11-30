@@ -9,6 +9,10 @@
       // Re-inject if YouTube rebuilt the thumbnail and removed our badge.
       shouldSkip: (el) => !!el.querySelector(".ytcal-thumb-badge, .ytcal-badge"),
       handle: (el, meta) => {
+        if (YTCAL.core.isPlaylist && YTCAL.core.isPlaylist(el)) {
+          this.#clearBadge(el);
+          return;
+        }
         const t = (window.YTCAL_FEATURES && window.YTCAL_FEATURES.thresholds) || {};
         const minViews = t.minViewsForScore != null ? t.minViewsForScore : 100;
         if (meta.views == null || meta.views < minViews) {

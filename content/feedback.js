@@ -108,8 +108,10 @@
       seen.add(node);
 
       let v = ctx;
-      if (typeof node.videoId === "string" && node.videoId.length === 11) v = node.videoId;
-      else if (typeof node.contentId === "string" && /^[\w-]{11}$/.test(node.contentId)) v = node.contentId;
+      if (wantedVideoId && node.playlistId === wantedVideoId) v = node.playlistId;
+      else if (typeof node.videoId === "string" && node.videoId.length === 11) v = node.videoId;
+      else if (typeof node.playlistId === "string" && node.playlistId.length >= 2) v = node.playlistId;
+      else if (typeof node.contentId === "string" && /^[\w-]{11,}$/.test(node.contentId)) v = node.contentId;
 
       const icon =
         (node.icon && node.icon.iconType) ||
