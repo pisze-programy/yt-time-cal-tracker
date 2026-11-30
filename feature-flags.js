@@ -15,6 +15,9 @@ window.YTCAL_FEATURES = {
   hidePlayables: true,
   // Blurs playlist and YouTube Mix tiles (stacked thumbnails) with reveal/dismiss actions.
   blurPlaylists: true,
+  // Blurs videos watched past watchedMinPercent (red progress bar) with reveal/dismiss actions.
+  blurWatched: true,
+  watchedMinPercent: 80,
   // Second-row verdict chips under the home chip bar. Each chip toggles blur for
   // one verdict; verdicts listed here start switched OFF (blurred).
   verdictFilter: true,

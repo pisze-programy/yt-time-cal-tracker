@@ -32,11 +32,13 @@
             : core && typeof core.getVideoId === "function"
               ? core.getVideoId(el)
               : null;
+        const watched =
+          core && typeof core.getWatchedPercent === "function" ? core.getWatchedPercent(el) : null;
         const prev = seen.get(el);
-        const sameVideo = Boolean(prev && prev.videoId === tileId);
+        const sameTile = Boolean(prev && prev.videoId === tileId && prev.watched === watched);
         const intact = Boolean(shouldSkip && shouldSkip(el));
 
-        if (sameVideo && prev && (!prev.rendered || intact)) {
+        if (sameTile && prev && (!prev.rendered || intact)) {
           if (now - prev.at < (prev.settled ? rescan : retry)) continue;
         }
 
@@ -45,7 +47,7 @@
         const rendered = Boolean(shouldSkip && shouldSkip(el));
         const settled =
           meta.views != null || Boolean(core && typeof core.isPlaylist === "function" && core.isPlaylist(el));
-        seen.set(el, { at: now, settled, videoId: tileId, rendered });
+        seen.set(el, { at: now, settled, videoId: tileId, watched, rendered });
       }
     };
   }

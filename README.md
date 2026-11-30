@@ -14,6 +14,7 @@ filters/scores low-quality videos in feeds, search results and the sidebar.
 | Monetization | `monetization` | Estimated earnings (watch-time anchored) + a SocialBlade link on the watch page. |
 | Hide Playables | `hidePlayables` | Hides the YouTube Playables ("Pokój gier") shelf on the home feed and its sidebar link via CSS. |
 | Blur playlists | `blurPlaylists` | Blurs playlist and YouTube Mix tiles (stacked thumbnails) with Reveal / Not interested actions. |
+| Blur watched | `blurWatched` | Blurs videos whose watched progress bar is `>= watchedMinPercent` (default 80%) with Reveal / Not interested actions. |
 
 All modules default to **ON**, are independent, and are toggled in `feature-flags.js`.
 Scope: home feed, search, sidebar, watch page. Shorts are intentionally out of scope.
@@ -65,6 +66,8 @@ window.YTCAL_FEATURES = {
   timeTracker: true,
   hidePlayables: true,
   blurPlaylists: true,
+  blurWatched: true,
+  watchedMinPercent: 80,
   thresholds: {
     minViewsForScore: 100,
     lowQualityMaxViews: 100,

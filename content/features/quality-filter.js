@@ -31,6 +31,22 @@
     return typeof location !== "undefined" && /\/playlists\/?$/i.test(location.pathname || "");
   }
 
+  function blurWatchedOn() {
+    return !window.YTCAL_FEATURES || window.YTCAL_FEATURES.blurWatched !== false;
+  }
+
+  function watchedMinPercent() {
+    const raw = window.YTCAL_FEATURES && window.YTCAL_FEATURES.watchedMinPercent;
+    return typeof raw === "number" && Number.isFinite(raw) ? raw : 80;
+  }
+
+  function isHistoryPage() {
+    return (
+      typeof location !== "undefined" &&
+      /^\/feed\/(?:history|you|library)(?:\/|$)/i.test(location.pathname || "")
+    );
+  }
+
   function defaultHidden() {
     const f = window.YTCAL_FEATURES || {};
     return Array.isArray(f.verdictHiddenByDefault) ? f.verdictHiddenByDefault.slice() : ["Low"];
@@ -252,24 +268,34 @@
         return;
       }
 
-      if (meta.views == null) {
-        this.#clearBlur(el);
-        return;
+      const watchedPct =
+        typeof core.getWatchedPercent === "function" ? core.getWatchedPercent(el) : null;
+      const watchedHidden =
+        blurWatchedOn() &&
+        !isHistoryPage() &&
+        watchedPct != null &&
+        watchedPct >= watchedMinPercent();
+
+      let verdictHidden = false;
+      if (meta.views != null) {
+        const a = core.analyze({
+          views: meta.views,
+          ageHours: meta.ageHours,
+          durationSec: meta.durationSec,
+        });
+        if (a) {
+          el.dataset.ytcalVerdict = a.verdict;
+          verdictHidden = this.#isHidden(a.verdict);
+        } else {
+          delete el.dataset.ytcalVerdict;
+        }
+      } else {
+        delete el.dataset.ytcalVerdict;
       }
 
-      const a = core.analyze({
-        views: meta.views,
-        ageHours: meta.ageHours,
-        durationSec: meta.durationSec,
-      });
-      if (!a) {
-        this.#clearBlur(el);
-        return;
-      }
-      el.dataset.ytcalVerdict = a.verdict;
-
-      if (this.#isHidden(a.verdict)) {
-        delete el.dataset.ytcalReason;
+      if (watchedHidden || verdictHidden) {
+        if (watchedHidden) el.dataset.ytcalReason = "watched";
+        else delete el.dataset.ytcalReason;
         el.classList.add("ytcal-low-quality");
         if (!el.querySelector(".ytcal-actions")) {
           this.#renderActions(el);

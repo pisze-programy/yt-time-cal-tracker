@@ -215,6 +215,52 @@
     return getVideoId(el);
   }
 
+  const WATCHED_BAR_SELECTOR = [
+    'yt-thumbnail-overlay-progress-bar-view-model [class*="WatchedProgressBarSegment"]',
+    "ytd-thumbnail-overlay-resume-playback-renderer #progress",
+  ].join(",");
+
+  function parseWidthPercent(bar) {
+    if (!bar) return null;
+    let raw = bar.style && bar.style.width ? bar.style.width : "";
+    if (!raw && typeof bar.getAttribute === "function") {
+      const m = (bar.getAttribute("style") || "").match(/\bwidth\s*:\s*([^;]+)/i);
+      if (m) raw = m[1];
+    }
+    const pct = String(raw).trim().match(/^(\d+(?:\.\d+)?)%$/);
+    if (pct) return clamp(parseFloat(pct[1]), 0, 100);
+    if (
+      typeof bar.getBoundingClientRect === "function" &&
+      bar.parentElement &&
+      typeof bar.parentElement.getBoundingClientRect === "function"
+    ) {
+      const pw = bar.parentElement.getBoundingClientRect().width;
+      const w = bar.getBoundingClientRect().width;
+      if (pw > 0 && w >= 0) return clamp((w / pw) * 100, 0, 100);
+    }
+    return null;
+  }
+
+  // Returns watched percentage (0..100) from the thumbnail red progress bar, or null.
+  function getWatchedPercent(el) {
+    if (!el || typeof el.querySelector !== "function") return null;
+    const first = el.querySelector(WATCHED_BAR_SELECTOR);
+    if (!first) return null;
+    if (typeof el.querySelectorAll !== "function") return parseWidthPercent(first);
+    const bars = el.querySelectorAll(WATCHED_BAR_SELECTOR);
+    if (!bars || bars.length <= 1) return parseWidthPercent(first);
+    let total = 0;
+    let found = false;
+    for (const bar of bars) {
+      const pct = parseWidthPercent(bar);
+      if (pct != null) {
+        total += pct;
+        found = true;
+      }
+    }
+    return found ? clamp(total, 0, 100) : null;
+  }
+
   function isShort(el) {
     return (
       !!el.querySelector('a[href*="/shorts/"]') ||
@@ -1134,6 +1180,7 @@
     getPlaylistId,
     getVideoId,
     getTileId,
+    getWatchedPercent,
     isShort,
     extractMetadata,
     createScanContext,

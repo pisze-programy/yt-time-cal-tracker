@@ -774,5 +774,174 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
   ok(!ownPl.classList.contains("ytcal-low-quality"), "quality-filter: skips playlist blur on /feed/playlists");
 }
 
+{
+  // 5. Watched-video progress bar detection and blur (>= watchedMinPercent, default 80%).
+  const vm = require("vm");
+
+  const makeWatchedTile = ({ href = "/watch?v=ckTeNg4xw2w", width = null, styleAttr = null, rect = null } = {}) => {
+    const classes = new Set();
+    const children = [];
+    let barState = { width, styleAttr, rect };
+    const makeBar = () => {
+      if (barState.width == null && barState.styleAttr == null && barState.rect == null) return null;
+      return {
+        style: barState.width != null ? { width: barState.width } : {},
+        getAttribute(name) {
+          return name === "style" ? barState.styleAttr : null;
+        },
+        getBoundingClientRect: barState.rect ? () => ({ width: barState.rect.w }) : undefined,
+        parentElement: barState.rect ? { getBoundingClientRect: () => ({ width: barState.rect.pw }) } : null,
+      };
+    };
+    return {
+      tagName: "YTD-RICH-ITEM-RENDERER",
+      dataset: {},
+      style: {},
+      setBar(next) { barState = Object.assign({ width: null, styleAttr: null, rect: null }, next); },
+      classList: {
+        add(k) { classes.add(k); },
+        remove(k) { classes.delete(k); },
+        contains(k) { return classes.has(k); },
+        toggle(k, force) {
+          if (force === undefined) {
+            if (classes.has(k)) classes.delete(k);
+            else classes.add(k);
+          } else if (force) classes.add(k);
+          else classes.delete(k);
+        },
+      },
+      getAttribute() { return null; },
+      appendChild(node) {
+        node.remove = () => {
+          const i = children.indexOf(node);
+          if (i >= 0) children.splice(i, 1);
+        };
+        children.push(node);
+        return node;
+      },
+      querySelector(sel) {
+        if (sel === ".ytcal-overlay" || sel === ".ytcal-actions") {
+          const cls = sel.slice(1);
+          return children.find((ch) => ch.className === cls) || null;
+        }
+        if (sel.includes("WatchedProgressBarSegment")) return makeBar();
+        if (sel.includes('a[href*="/watch?v="]') && href) return { getAttribute: () => href };
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel.includes("WatchedProgressBarSegment")) {
+          const b = makeBar();
+          return b ? [b] : [];
+        }
+        return [];
+      },
+    };
+  };
+
+  eq(c.getWatchedPercent(makeWatchedTile({ styleAttr: "width: 100%;" })), 100, "getWatchedPercent: style attr 100%");
+  eq(c.getWatchedPercent(makeWatchedTile({ width: "82.5%" })), 82.5, "getWatchedPercent: style.width 82.5%");
+  eq(c.getWatchedPercent(makeWatchedTile({ rect: { w: 160, pw: 200 } })), 80, "getWatchedPercent: rect fallback 80%");
+  eq(c.getWatchedPercent(makeWatchedTile({})), null, "getWatchedPercent: unwatched -> null");
+
+  const runWatchedQF = ({ flags = {}, pathname = "/", tiles = [], views = 678000, ageHours = 1440 }) => {
+    const makeDomNode = (tag) => {
+      const listeners = {};
+      return {
+        tagName: tag.toUpperCase(),
+        className: "",
+        children: [],
+        setAttribute() {},
+        appendChild(ch) { this.children.push(ch); return ch; },
+        append(...chs) { this.children.push(...chs); },
+        addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+        click() { (listeners.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {}, currentTarget: this })); },
+        querySelectorAll() { return []; },
+      };
+    };
+    const qfCtx = vm.createContext({
+      Date,
+      URL,
+      URLSearchParams,
+      Set,
+      WeakMap,
+      Map,
+      console: { log() {}, warn() {}, error() {} },
+      location: { origin: "https://www.youtube.com", pathname },
+      localStorage: { getItem: () => null, setItem() {} },
+      document: {
+        body: null,
+        createElement: (tag) => makeDomNode(tag),
+        createElementNS: (_ns, tag) => makeDomNode(tag),
+        querySelector: () => null,
+        contains: () => false,
+        addEventListener() {},
+      },
+      addEventListener() {},
+      YTCAL_FEATURES: Object.assign({ qualityFilter: true, verdictFilter: false }, flags),
+      YTCAL: { core: c },
+    });
+    qfCtx.window = qfCtx;
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "content", "tile-scanner.js"), "utf8"), qfCtx);
+    vm.runInContext(
+      fs.readFileSync(path.join(__dirname, "..", "content", "features", "quality-filter.js"), "utf8"),
+      qfCtx
+    );
+    const feat = new qfCtx.YTCAL.QualityFilterFeature();
+    const scanCtx = { items: tiles, getMeta: () => ({ views, ageHours, durationSec: 237 }) };
+    feat.scan(scanCtx);
+    return { feat, scanCtx };
+  };
+
+  // >= 80% blurs even an Excellent video, keeps verdict attribute, and < 80% stays unblurred.
+  const watched100 = makeWatchedTile({ href: "/watch?v=ckTeNg4xw2w", styleAttr: "width: 100%;" });
+  const watched80 = makeWatchedTile({ href: "/watch?v=bbbbbbbbbbb", width: "80%" });
+  const watched79 = makeWatchedTile({ href: "/watch?v=ccccccccccc", width: "79%" });
+  const { feat: wFeat, scanCtx: wCtx } = runWatchedQF({
+    flags: { blurWatched: true, watchedMinPercent: 80 },
+    pathname: "/",
+    tiles: [watched100, watched80, watched79],
+  });
+  ok(watched100.classList.contains("ytcal-low-quality"), "watched: 100% video is blurred");
+  eq(watched100.dataset.ytcalReason, "watched", "watched: sets data-ytcal-reason=watched");
+  eq(watched100.dataset.ytcalVerdict, "Excellent", "watched: preserves verdict metadata");
+  ok(watched80.classList.contains("ytcal-low-quality"), "watched: exact 80% threshold is blurred");
+  ok(!watched79.classList.contains("ytcal-low-quality"), "watched: 79% stays unblurred");
+
+  // Reveal persists across rescans.
+  watched100.querySelector(".ytcal-overlay").click();
+  ok(watched100.classList.contains("ytcal-revealed"), "watched: clicking overlay reveals video");
+  wFeat.scan(wCtx);
+  ok(watched100.classList.contains("ytcal-revealed"), "watched: revealed video stays revealed on rescan");
+
+  // Lazy progress bar hydration on an already-settled tile blurs immediately on next scan.
+  const lazyTile = makeWatchedTile({ href: "/watch?v=ddddddddddd" });
+  const { feat: lazyFeat, scanCtx: lazyCtx } = runWatchedQF({
+    flags: { blurWatched: true },
+    pathname: "/",
+    tiles: [lazyTile],
+  });
+  ok(!lazyTile.classList.contains("ytcal-low-quality"), "watched lazy: initially unwatched");
+  lazyTile.setBar({ styleAttr: "width: 100%;" });
+  lazyFeat.scan(lazyCtx);
+  ok(lazyTile.classList.contains("ytcal-low-quality"), "watched lazy: blurs immediately once bar hydrates");
+
+  // Custom threshold, flag disable, and history page exemption.
+  const watched85 = makeWatchedTile({ href: "/watch?v=eeeeeeeeeee", width: "85%" });
+  runWatchedQF({ flags: { blurWatched: true, watchedMinPercent: 90 }, pathname: "/", tiles: [watched85] });
+  ok(!watched85.classList.contains("ytcal-low-quality"), "watched: respects custom watchedMinPercent");
+
+  const flagOffTile = makeWatchedTile({ href: "/watch?v=fffffffffff", width: "100%" });
+  runWatchedQF({ flags: { blurWatched: false }, pathname: "/", tiles: [flagOffTile] });
+  ok(!flagOffTile.classList.contains("ytcal-low-quality"), "watched: respects blurWatched: false");
+
+  const historyTile = makeWatchedTile({ href: "/watch?v=ggggggggggg", width: "100%" });
+  runWatchedQF({ flags: { blurWatched: true }, pathname: "/feed/history", tiles: [historyTile] });
+  ok(!historyTile.classList.contains("ytcal-low-quality"), "watched: skips blur on /feed/history");
+
+  const youTile = makeWatchedTile({ href: "/watch?v=hhhhhhhhhhh", width: "100%" });
+  runWatchedQF({ flags: { blurWatched: true }, pathname: "/feed/you", tiles: [youTile] });
+  ok(!youTile.classList.contains("ytcal-low-quality"), "watched: skips blur on /feed/you");
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
