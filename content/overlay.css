@@ -30,11 +30,34 @@
   inset: 0;
   z-index: 5;
   border-radius: 12px;
+  overflow: hidden;
   cursor: pointer;
   background: rgba(10, 10, 14, 0.42);
   backdrop-filter: blur(16px) brightness(0.48) saturate(0.75);
   -webkit-backdrop-filter: blur(16px) brightness(0.48) saturate(0.75);
   transition: opacity 0.18s ease;
+}
+
+/* Red watched-progress bar rendered above the blur on watched tiles. */
+[data-ytcal-reason="watched"] > .ytcal-overlay::before,
+[data-ytcal-reason="watched"] > .ytcal-overlay::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  pointer-events: none;
+}
+
+[data-ytcal-reason="watched"] > .ytcal-overlay::before {
+  right: 0;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+[data-ytcal-reason="watched"] > .ytcal-overlay::after {
+  width: var(--ytcal-watched-pct, 100%);
+  background: #ff0033;
+  box-shadow: 0 0 8px rgba(255, 0, 51, 0.55);
 }
 
 /* Idle = hidden tab or unfocused window: skip expensive backdrop-filter. */

@@ -734,7 +734,7 @@
     rpmScale: 1.0, // multiply the prior RPM (calibration: set ~1.5 for a high-retention PL news channel)
     rpmOverride: null, // absolute RPM in PLN, pins the estimate (own-channel calibration)
     cpmPlnByCountry: Object.freeze({
-      PL: 30,
+      PL: 40,
       CZ: 26,
       DE: 60,
       GB: 70,
@@ -759,7 +759,7 @@
       RU: 12,
       UA: 10,
       IN: 5,
-      _default: 30,
+      _default: 40,
     }),
     // CPM multiplier by YouTube category (1.0 = general content). Based on published
     // CPM-by-niche ranges: finance/business highest, tech/education above average,
@@ -773,11 +773,11 @@
       "Science & Technology": 1.4,
       Education: 1.2,
       "Howto & Style": 1.15,
-      "News & Politics": 1.1,
+      "News & Politics": 1.05,
       Sports: 1.0,
       Documentary: 0.9,
       "Autos & Vehicles": 0.9,
-      "Travel & Events": 0.9,
+      "Travel & Events": 1.0,
       "People & Blogs": 0.85,
       "Film & Animation": 0.85,
       Comedy: 0.8,
@@ -930,96 +930,149 @@
     };
   }
 
+  // Extracts the original (non-auto-dubbed) audio track language tag from
+  // playerResponse.streamingData.adaptiveFormats. Ignores YouTube Auto-Dubbing
+  // tracks so a viewer-locale dub (e.g. en-US) never overrides the original language.
+  function pickOriginalAudioLang(formats) {
+    if (!Array.isArray(formats)) return null;
+    let origLang = null;
+    let defaultLang = null;
+    let fallbackLang = null;
+    for (const f of formats) {
+      const at = f && f.audioTrack;
+      if (!at || !at.id) continue;
+      const name = String(at.displayName || "");
+      const isDubbed = at.isAutoDubbed === true || /auto[- ]?dub|dubbing/i.test(name);
+      if (isDubbed) continue;
+      const id = String(at.id);
+      if (!origLang && /orig|orygin/i.test(name)) {
+        origLang = id;
+        break;
+      }
+      if (!defaultLang && at.audioIsDefault) defaultLang = id;
+      if (!fallbackLang) fallbackLang = id;
+    }
+    return origLang || defaultLang || fallbackLang;
+  }
+
+  function detectTextMarket(title, description) {
+    const sample = `${title || ""} ${description || ""}`.slice(0, 4000);
+    if (!sample.trim()) return null;
+
+    // Non-Latin scripts
+    if (/[\u0900-\u097F]/.test(sample)) return { country: "IN", lang: "hi", source: "text-script" };
+    if (/[\u3040-\u30FF]/.test(sample)) return { country: "JP", lang: "ja", source: "text-script" };
+    if (/[\uAC00-\uD7AF]/.test(sample)) return { country: "KR", lang: "ko", source: "text-script" };
+    if (/[А-Яа-яЁёІіЇїЄєҐґ]/.test(sample)) {
+      const isUa = /[ІіЇїЄєҐґ]|\b(як|що|це|для|або|від|про|та)\b/i.test(sample);
+      return { country: isUa ? "UA" : "RU", lang: isUa ? "uk" : "ru", source: "text-script" };
+    }
+
+    // Latin language scoring (title weighted 3x because descriptions sometimes contain links/loanwords)
+    const textWeighted = `${title || ""} ${title || ""} ${title || ""} ${description || ""}`.toLowerCase();
+    const countMatches = (re) => (textWeighted.match(re) || []).length;
+
+    const scores = {
+      pl:
+        countMatches(/[ąćęłńóśźż]/g) * 2 +
+        countMatches(/\b(się|nie|jest|jak|czy|dla|tylko|przez|oraz|jego|który|bardzo|więc|żeby|będzie|tym|tego|ale|już|co)\b/g) * 3,
+      de:
+        countMatches(/[äöüß]/g) * 2 +
+        countMatches(/\b(und|der|die|das|nicht|mit|auf|für|von|ist|dem|den|sich|auch|ein|eine|wie|wir|ich)\b/g) * 3,
+      cs:
+        countMatches(/[ěščřžůťďň]/g) * 2 +
+        countMatches(/\b(pro|jsem|jsou|který|nebo|jako|když|při|aby|ale|také)\b/g) * 3,
+      es:
+        countMatches(/[ñ¿¡]/g) * 3 +
+        countMatches(/\b(los|las|una|para|con|por|como|más|pero|sus|del|esta|todo|qué|cómo)\b/g) * 3,
+      fr:
+        countMatches(/[œæç]/g) * 2 +
+        countMatches(/\b(les|des|une|dans|pour|que|pas|sur|avec|plus|sont|cette|mais|aux|vous|nous)\b/g) * 3,
+      pt:
+        countMatches(/[ãõ]/g) * 3 +
+        countMatches(/\b(não|uma|com|para|dos|das|mais|como|mas|foi|pelo|você|isso)\b/g) * 3,
+      it:
+        countMatches(/\b(che|non|per|una|con|del|della|sono|anche|più|questo|dalla|degli|nella)\b/g) * 3,
+      en:
+        countMatches(/\b(the|and|for|that|with|this|from|your|have|are|was|what|how|why|about|into|more|will|can|not|you|out|all|new)\b/g) * 3,
+    };
+
+    let bestLang = null;
+    let bestScore = 0;
+    for (const [k, sc] of Object.entries(scores)) {
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestLang = k;
+      }
+    }
+    if (bestLang && bestScore >= 6) {
+      return {
+        country: refineRegionForLang(bestLang, sample),
+        lang: bestLang,
+        source: "text-heuristic",
+      };
+    }
+    return null;
+  }
+
   // Detects the language and ad market (country) of a video from:
   //   1. Explicit metadata tags (defaultAudioLanguage / defaultLanguage)
-  //   2. Original audio track tag in streamingData.adaptiveFormats
-  //   3. Auto-generated (ASR) or primary caption track language in playerCaptionsTracklistRenderer
+  //   2. Original (non-auto-dubbed) audio track tag in streamingData.adaptiveFormats
+  //   3. Auto-generated (ASR) caption language — disambiguated by title/description
+  //      when auto-dubbing produces multiple ASR tracks
   //   4. Script + diacritics + stopword analysis of title & description
-  //   5. Fallback to the viewer's market
+  //   5. Manual caption track fallback (after text analysis so translated subs don't win)
+  //   6. Fallback to the viewer's market
   function detectVideoMarket({
     defaultLanguage,
     audioLang,
     asrLang,
+    asrLangs,
     captionLang,
     title,
     description,
     fallbackCountry,
   } = {}) {
     const sample = `${title || ""} ${description || ""}`.slice(0, 4000);
-
-    const candidates = [
-      [defaultLanguage, "video-meta"],
-      [audioLang, "audio-track"],
-      [asrLang, "captions-asr"],
-      [captionLang, "captions"],
-    ];
-
-    for (const [raw, source] of candidates) {
+    const resolveTag = (raw, source) => {
       const parsed = parseBcp47(raw);
-      if (!parsed || !LANG_TO_COUNTRY[parsed.lang]) continue;
+      if (!parsed || !LANG_TO_COUNTRY[parsed.lang]) return null;
       const country =
         parsed.region && REVENUE_DEFAULTS.cpmPlnByCountry[parsed.region] != null
           ? parsed.region
           : refineRegionForLang(parsed.lang, sample);
-      if (country) return { country, lang: parsed.lang, source };
+      return country ? { country, lang: parsed.lang, source } : null;
+    };
+
+    for (const [raw, source] of [
+      [defaultLanguage, "video-meta"],
+      [audioLang, "audio-track"],
+    ]) {
+      const hit = resolveTag(raw, source);
+      if (hit) return hit;
     }
 
-    // Fallback to script & linguistic cues in title + description
-    if (sample.trim()) {
-      // Non-Latin scripts
-      if (/[\u0900-\u097F]/.test(sample)) return { country: "IN", lang: "hi", source: "text-script" };
-      if (/[\u3040-\u30FF]/.test(sample)) return { country: "JP", lang: "ja", source: "text-script" };
-      if (/[\uAC00-\uD7AF]/.test(sample)) return { country: "KR", lang: "ko", source: "text-script" };
-      if (/[А-Яа-яЁёІіЇїЄєҐґ]/.test(sample)) {
-        const isUa = /[ІіЇїЄєҐґ]|\b(як|що|це|для|або|від|про|та)\b/i.test(sample);
-        return { country: isUa ? "UA" : "RU", lang: isUa ? "uk" : "ru", source: "text-script" };
-      }
-
-      // Latin language scoring (title weighted 3x because descriptions sometimes contain links/loanwords)
-      const textWeighted = `${title || ""} ${title || ""} ${title || ""} ${description || ""}`.toLowerCase();
-      const countMatches = (re) => (textWeighted.match(re) || []).length;
-
-      const scores = {
-        pl:
-          countMatches(/[ąćęłńóśźż]/g) * 2 +
-          countMatches(/\b(się|nie|jest|jak|czy|dla|tylko|przez|oraz|jego|który|bardzo|więc|żeby|będzie|tym|tego|ale|już|co)\b/g) * 3,
-        de:
-          countMatches(/[äöüß]/g) * 2 +
-          countMatches(/\b(und|der|die|das|nicht|mit|auf|für|von|ist|dem|den|sich|auch|ein|eine|wie|wir|ich)\b/g) * 3,
-        cs:
-          countMatches(/[ěščřžůťďň]/g) * 2 +
-          countMatches(/\b(pro|jsem|jsou|který|nebo|jako|když|při|aby|ale|také)\b/g) * 3,
-        es:
-          countMatches(/[ñ¿¡]/g) * 3 +
-          countMatches(/\b(los|las|una|para|con|por|como|más|pero|sus|del|esta|todo|qué|cómo)\b/g) * 3,
-        fr:
-          countMatches(/[œæç]/g) * 2 +
-          countMatches(/\b(les|des|une|dans|pour|que|pas|sur|avec|plus|sont|cette|mais|aux|vous|nous)\b/g) * 3,
-        pt:
-          countMatches(/[ãõ]/g) * 3 +
-          countMatches(/\b(não|uma|com|para|dos|das|mais|como|mas|foi|pelo|você|isso)\b/g) * 3,
-        it:
-          countMatches(/\b(che|non|per|una|con|del|della|sono|anche|più|questo|dalla|degli|nella)\b/g) * 3,
-        en:
-          countMatches(/\b(the|and|for|that|with|this|from|your|have|are|was|what|how|why|about|into|more|will|can|not|you|out|all|new)\b/g) * 3,
-      };
-
-      let bestLang = null;
-      let bestScore = 0;
-      for (const [k, sc] of Object.entries(scores)) {
-        if (sc > bestScore) {
-          bestScore = sc;
-          bestLang = k;
-        }
-      }
-      if (bestLang && bestScore >= 6) {
-        return {
-          country: refineRegionForLang(bestLang, sample),
-          lang: bestLang,
-          source: "text-heuristic",
-        };
-      }
+    const rawAsrList =
+      Array.isArray(asrLangs) && asrLangs.length ? asrLangs : asrLang ? [asrLang] : [];
+    const asrByLang = new Map();
+    for (const raw of rawAsrList) {
+      const hit = resolveTag(raw, "captions-asr");
+      if (hit && !asrByLang.has(hit.lang)) asrByLang.set(hit.lang, hit);
     }
+    if (asrByLang.size === 1) {
+      return asrByLang.values().next().value;
+    }
+
+    const textHit = detectTextMarket(title, description);
+    if (asrByLang.size > 1) {
+      if (textHit && asrByLang.has(textHit.lang)) return asrByLang.get(textHit.lang);
+      if (textHit) return textHit;
+      return asrByLang.values().next().value;
+    }
+    if (textHit) return textHit;
+
+    const captionHit = resolveTag(captionLang, "captions");
+    if (captionHit) return captionHit;
 
     const fb = String(fallbackCountry || REVENUE_DEFAULTS.country || "PL").toUpperCase();
     return { country: fb, lang: null, source: "viewer-fallback" };
@@ -1049,7 +1102,8 @@
   // Anchored on watch time because revenue tracks watch hours, not views:
   //   AVD(scenario) = clamp(base * minutes^exponent, ..) * nicheMultiplier * duration
   //                   scenarios: low = casual, high = engaged, both decay with length
-  //   mid-rolls     = floor(AVD_min / 8) per scenario, for videos >= 8 min, else 0
+  //   mid-rolls     = log2(1 + max(0, AVD_min - gap/2) / gap), capped at 6, for videos >= gap min
+  //                   (smooth concave curve: no 2x cliff at 8 min, diminishing returns on long sessions)
   //   RPM(scenario) = (1 + mid-rolls) * adFill * CPM(country) * nicheFactor * share
   //   range         = [min RPM * bandLow, max RPM * bandHigh] * views / 1000
   function estimateRevenue({ views, durationSec, avgViewDurationSec, category, country } = {}) {
@@ -1090,7 +1144,11 @@
     const rpmFor = (avdSec) => {
       const avdMin = avdSec / 60;
       const eligible = hasDuration && durationSec >= c.midRollGapMin * 60;
-      const mid = eligible ? clamp(Math.floor(avdMin / c.midRollGapMin), 0, 8) : 0;
+      const midStart = c.midRollGapMin / 2;
+      const mid =
+        eligible && avdMin > midStart
+          ? clamp(Math.log2(1 + (avdMin - midStart) / c.midRollGapMin), 0, 6)
+          : 0;
       const adsPerView = 1 + mid;
       let rpm = adsPerView * c.adFill * cpm * nf * c.creatorShare;
       let source = "prior";
@@ -1106,8 +1164,10 @@
 
     const lo = rpmFor(avdLowSec);
     const hi = rpmFor(avdHighSec);
-    const low = (views / 1000) * lo.rpm * c.bandLow;
-    const high = (views / 1000) * hi.rpm * c.bandHigh;
+    const rpmLow = lo.rpm * c.bandLow;
+    const rpmHigh = hi.rpm * c.bandHigh;
+    const low = (views / 1000) * rpmLow;
+    const high = (views / 1000) * rpmHigh;
     const revenue = Math.sqrt(Math.max(0, low * high)); // central estimate (geometric mean)
     const rpm = Math.sqrt(lo.rpm * hi.rpm);
 
@@ -1125,8 +1185,8 @@
       watchHoursLow: (views * avdLowSec) / 3600,
       watchHoursHigh: (views * avdHighSec) / 3600,
       rpm,
-      rpmLow: lo.rpm,
-      rpmHigh: hi.rpm,
+      rpmLow,
+      rpmHigh,
       rpmSource: lo.source,
       revenue,
       low,
@@ -1196,6 +1256,7 @@
     isLowQuality,
     analyze,
     estimateRevenue,
+    pickOriginalAudioLang,
     detectVideoMarket,
     revenueConfig,
     canonicalCategory,

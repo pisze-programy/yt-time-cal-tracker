@@ -221,17 +221,25 @@ ok(Math.abs(R.revenue - Math.sqrt(R.low * R.high)) < 1e-6, "central = geometric 
 ok(R.avdLowSec < R.avdHighSec, "watch time is a range (casual < engaged)");
 ok(R.watchHoursHigh > R.watchHoursLow && R.watchHoursLow > 0, "watch hours span the range");
 ok(R.rpmLow <= R.rpm && R.rpm <= R.rpmHigh, "central RPM sits inside the scenario range");
+ok(Math.abs((25262 / 1000) * R.rpmLow - R.low) < 1e-6, "rpmLow matches low revenue");
+ok(Math.abs((25262 / 1000) * R.rpmHigh - R.high) < 1e-6, "rpmHigh matches high revenue");
 ok(R.adsPerView <= R.adsPerViewHigh, "ad slots per view are ordered");
 
 const R2 = c.estimateRevenue({ views: 25262, durationSec: 6018, country: "PL" });
 eq(R.revenue, R2.revenue, "estimateRevenue deterministic");
 
-// 8-minute mid-roll eligibility cliff (mid-rolls only exist for videos >= 8 min)
+// 8-minute mid-roll eligibility + smooth concave mid-roll curve (no 2x cliff at 8 min)
 const under8 = c.estimateRevenue({ views: 100000, durationSec: 479, avgViewDurationSec: 479 });
 const at8 = c.estimateRevenue({ views: 100000, durationSec: 480, avgViewDurationSec: 480 });
 eq(under8.adsPerView, 1, "<8 min: pre-roll only (adsPerView 1)");
-eq(at8.adsPerView, 2, ">=8 min with 8 min AVD: one mid-roll");
+ok(at8.adsPerView > 1 && at8.adsPerView < 2, ">=8 min with 8 min AVD: smooth concave mid-roll");
 ok(at8.rpm > under8.rpm, "mid-roll raises RPM");
+const justUnder8Avd = c.estimateRevenue({ views: 100000, durationSec: 1128, avgViewDurationSec: 473 });
+const justOver8Avd = c.estimateRevenue({ views: 100000, durationSec: 1128, avgViewDurationSec: 487 });
+ok(
+  justOver8Avd.rpm / justUnder8Avd.rpm < 1.1,
+  `no 2x cliff across 8-min AVD boundary (${(justOver8Avd.rpm / justUnder8Avd.rpm).toFixed(3)})`
+);
 
 // monotonic in watch time (same views, longer duration/AVD)
 const shortV = c.estimateRevenue({ views: 100000, durationSec: 900, avgViewDurationSec: 600 });
@@ -319,6 +327,67 @@ eq(
   "empty signals -> viewer fallback"
 );
 
+// Auto-dubbing regression tests: never let en-US auto-dub or alphabetical ASR override PL original
+eq(
+  c.pickOriginalAudioLang([
+    { audioTrack: { id: "en-US.10", displayName: "English (US) auto-dubbed", audioIsDefault: true, isAutoDubbed: true } },
+    { audioTrack: { id: "pl.4", displayName: "Polish original", audioIsDefault: false } },
+  ]),
+  "pl.4",
+  "pickOriginalAudioLang: skips isAutoDubbed default, selects Polish original"
+);
+eq(
+  c.pickOriginalAudioLang([
+    { audioTrack: { id: "en-US.10", displayName: "English (US) auto-dubbed", audioIsDefault: true } },
+    { audioTrack: { id: "pl.4", displayName: "Polski (oryginalna)", audioIsDefault: false } },
+  ]),
+  "pl.4",
+  "pickOriginalAudioLang: detects auto-dubbed via displayName even without flag"
+);
+eq(
+  c.pickOriginalAudioLang([
+    { audioTrack: { id: "en-US.10", displayName: "English (US) auto-dubbed", audioIsDefault: true, isAutoDubbed: true } },
+  ]),
+  null,
+  "pickOriginalAudioLang: only auto-dubbed track -> null (do not misclassify)"
+);
+eq(
+  c.pickOriginalAudioLang([
+    { audioTrack: { id: "de.4", displayName: "German", audioIsDefault: true } },
+  ]),
+  "de.4",
+  "pickOriginalAudioLang: normal single default track -> de.4"
+);
+eq(
+  c.detectVideoMarket({
+    asrLangs: ["en", "pl"],
+    title: "Ile zarabia kanał podróżniczy na YouTube w 2026 roku?",
+  }).country,
+  "PL",
+  "multilingual ASR [en, pl] + Polish title -> PL market (not alphabetical US)"
+);
+eq(
+  c.detectVideoMarket({
+    asrLangs: ["en", "pl"],
+    title: "How Much Does a Travel Channel Make on YouTube in 2026?",
+  }).country,
+  "US",
+  "multilingual ASR [en, pl] + English title -> US market"
+);
+eq(
+  c.detectVideoMarket({
+    captionLang: "ru",
+    title: "Jak wygląda podróż koleją przez całą Polskę i ile to kosztuje?",
+  }).country,
+  "PL",
+  "Polish title beats manual translated RU caption track"
+);
+eq(
+  c.detectVideoMarket({ captionLang: "de", title: "2026" }).country,
+  "DE",
+  "manual caption fallback still works when title has no language cues"
+);
+
 // calibration knobs: rpmScale multiplies the prior, rpmOverride pins RPM
 const baseRpm = c.estimateRevenue({ views: 100000, durationSec: 6000 });
 eq(baseRpm.rpmSource, "prior", "default rpmSource = prior");
@@ -362,6 +431,25 @@ ok(
   `fixture revenue plausible (${Math.round(fixture.revenue)} PLN, want 60k-130k)`
 );
 ok(fixture.rpm >= 25 && fixture.rpm <= 45, `fixture RPM plausible (${fixture.rpm.toFixed(1)}, want 25-45)`);
+
+// Screenshot fixture (2026): PL Travel & Events channel (GDZIE BĄDŹ, Jan–Oct 2026,
+// ~486.5k long-form views, AVD ~10.3 min, manual ad breaks) earned ~9 262 PLN (~19.0 PLN RPM).
+const travelFixture = c.estimateRevenue({
+  views: 486500, durationSec: 25.7 * 60, avgViewDurationSec: 10.3 * 60,
+  category: "Travel & Events", country: "PL",
+});
+ok(
+  travelFixture.low <= 9262 && 9262 <= travelFixture.high,
+  `PL Travel 2026 real (~9262 PLN) inside measured range (${Math.round(travelFixture.low)}-${Math.round(travelFixture.high)})`
+);
+const travelEst = c.estimateRevenue({
+  views: 486500, durationSec: 25.7 * 60,
+  category: "Travel & Events", country: "PL",
+});
+ok(
+  travelEst.low <= 9262 && 9262 <= travelEst.high,
+  `PL Travel 2026 real (~9262 PLN) inside estimated range (${Math.round(travelEst.low)}-${Math.round(travelEst.high)})`
+);
 
 // --- verdict filter chips + tile scanner DOM-recycling & re-injection ---
 eval(fs.readFileSync(path.join(__dirname, "..", "content", "tile-scanner.js"), "utf8"));
@@ -793,10 +881,15 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
         parentElement: barState.rect ? { getBoundingClientRect: () => ({ width: barState.rect.pw }) } : null,
       };
     };
+    const styleProps = {};
     return {
       tagName: "YTD-RICH-ITEM-RENDERER",
       dataset: {},
-      style: {},
+      style: {
+        setProperty(k, v) { styleProps[k] = v; },
+        removeProperty(k) { delete styleProps[k]; },
+        getPropertyValue(k) { return styleProps[k] || ""; },
+      },
       setBar(next) { barState = Object.assign({ width: null, styleAttr: null, rect: null }, next); },
       classList: {
         add(k) { classes.add(k); },
@@ -903,9 +996,12 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
   });
   ok(watched100.classList.contains("ytcal-low-quality"), "watched: 100% video is blurred");
   eq(watched100.dataset.ytcalReason, "watched", "watched: sets data-ytcal-reason=watched");
+  eq(watched100.style.getPropertyValue("--ytcal-watched-pct"), "100%", "watched: sets --ytcal-watched-pct=100%");
   eq(watched100.dataset.ytcalVerdict, "Excellent", "watched: preserves verdict metadata");
   ok(watched80.classList.contains("ytcal-low-quality"), "watched: exact 80% threshold is blurred");
+  eq(watched80.style.getPropertyValue("--ytcal-watched-pct"), "80%", "watched: sets --ytcal-watched-pct=80%");
   ok(!watched79.classList.contains("ytcal-low-quality"), "watched: 79% stays unblurred");
+  eq(watched79.style.getPropertyValue("--ytcal-watched-pct"), "", "watched: 79% does not set --ytcal-watched-pct");
 
   // Reveal persists across rescans.
   watched100.querySelector(".ytcal-overlay").click();

@@ -311,7 +311,7 @@
       const core = YTCAL.core;
       let defaultLanguage = null;
       let audioLang = null;
-      let asrLang = null;
+      const asrLangs = [];
       let captionLang = null;
       let title = "";
       let description = "";
@@ -326,17 +326,7 @@
           (pr.streamingData && Array.isArray(pr.streamingData.adaptiveFormats)
             ? pr.streamingData.adaptiveFormats
             : []);
-        for (const f of formats) {
-          const at = f && f.audioTrack;
-          if (!at || !at.id) continue;
-          const isOrig =
-            at.audioIsDefault || /orig|oryginal/i.test(String(at.displayName || ""));
-          if (isOrig) {
-            audioLang = String(at.id);
-            break;
-          }
-          if (!audioLang) audioLang = String(at.id);
-        }
+        audioLang = core.pickOriginalAudioLang(formats);
 
         const tracks =
           (pr.captions &&
@@ -346,7 +336,7 @@
             : []);
         for (const tr of tracks) {
           if (!tr || !tr.languageCode) continue;
-          if (tr.kind === "asr" && !asrLang) asrLang = String(tr.languageCode);
+          if (tr.kind === "asr") asrLangs.push(String(tr.languageCode));
           else if (!captionLang) captionLang = String(tr.languageCode);
         }
       }
@@ -367,7 +357,8 @@
       return core.detectVideoMarket({
         defaultLanguage,
         audioLang,
-        asrLang,
+        asrLang: asrLangs[0] || null,
+        asrLangs,
         captionLang,
         title,
         description,
@@ -432,13 +423,20 @@
       return Math.round(n).toLocaleString("pl-PL");
     }
 
+    #fmtAds(lo, hi) {
+      const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+      const a = fmt(lo);
+      const b = fmt(hi);
+      return a === b ? a : `${a}–${b}`;
+    }
+
     #revenueTip(r) {
       const core = YTCAL.core;
       return (
         `Szacowany przychód ~${this.#pln(r.low)}–${this.#pln(r.high)} ${r.currency} (przedział casual → engaged). ` +
         `Czas oglądania: ~${this.#pln(r.watchHoursLow)}–${this.#pln(r.watchHoursHigh)} h, AVD ` +
         `~${core.formatDurationSec(r.avdLowSec)}–${core.formatDurationSec(r.avdHighSec)}, ` +
-        `${r.adsPerView}–${r.adsPerViewHigh} reklam/widza, CPM ${r.country} ${r.cpmPln} zł × nisza ${r.nicheFactor}.`
+        `${this.#fmtAds(r.adsPerView, r.adsPerViewHigh)} reklam/widza, CPM ${r.country} ${r.cpmPln} zł × nisza ${r.nicheFactor}.`
       );
     }
 
@@ -539,13 +537,16 @@
       if (rev) {
         const catTag = rev.category ? ` · ${rev.category}` : "";
         const mktTag = ` · ${rev.country}`;
+        const rpmLo = Math.round(rev.rpmLow);
+        const rpmHi = Math.round(rev.rpmHigh);
+        const rpmTxt = rpmLo === rpmHi ? `${rpmLo}` : `${rpmLo}–${rpmHi}`;
         pills.push(
           h(
             "span",
             { className: "ytcal-pill ytcal-money", title: this.#revenueTip(rev) },
             h("span", { className: "ytcal-pill-label" }, "Estymacja"),
             h("b", null, `~${this.#pln(rev.low)}–${this.#pln(rev.high)} ${rev.currency}`),
-            h("span", { className: "ytcal-pill-sub" }, `RPM ${Math.round(rev.rpmLow)}–${Math.round(rev.rpmHigh)} zł${mktTag}${catTag}`)
+            h("span", { className: "ytcal-pill-sub" }, `RPM ${rpmTxt} zł${mktTag}${catTag}`)
           )
         );
       }
@@ -674,7 +675,7 @@
         h("span", null, h("b", null, "Model przychodu:"), ` ~${this.#pln(rev.low)}–${this.#pln(rev.high)} ${rev.currency} (środek geom. ~${this.#pln(rev.revenue)} ${rev.currency})`),
         h("span", null, h("b", null, "Czas oglądania:"), ` ~${this.#pln(rev.watchHoursLow)}–${this.#pln(rev.watchHoursHigh)} h`),
         h("span", null, h("b", null, "Retencja AVD:"), ` ~${core.formatDurationSec(rev.avdLowSec)}–${core.formatDurationSec(rev.avdHighSec)}`),
-        h("span", null, h("b", null, "Reklamy:"), ` ${rev.adsPerView}–${rev.adsPerViewHigh} sloty/widza`),
+        h("span", null, h("b", null, "Reklamy:"), ` ${this.#fmtAds(rev.adsPerView, rev.adsPerViewHigh)} sloty/widza`),
         h("span", null, h("b", null, "Stawka:"), ` CPM ${rev.country}${langInfo} ${rev.cpmPln} zł × nisza ${rev.nicheFactor}${rev.category ? ` (${rev.category})` : ""}`)
       );
 

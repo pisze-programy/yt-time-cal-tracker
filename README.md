@@ -160,7 +160,7 @@ times**: a casual scenario and an engaged scenario (both shrinking as videos get
 ```
 AVD(scenario) = clamp(base * minutes^exponent, ..) × nicheMultiplier × duration
                 scenarios: low = casual, high = engaged; both decay with length
-mid-roll      = floor(AVD_min / 8)  per scenario, for duration ≥ 8 min, else 0
+mid-roll      = clamp(log2(1 + max(0, AVD_min - 4) / 8), 0, 6)  for duration ≥ 8 min, else 0
 RPM(scenario) = (1 + mid-roll) × adFill(0.45) × CPM(country) × nicheFactor(category) × 0.55
 range         = [min RPM × bandLow, max RPM × bandHigh] × views / 1000   // 0.75 / 1.35
 central       = geometric mean of the range
@@ -169,19 +169,22 @@ central       = geometric mean of the range
 - **Watch-time range is the dominant uncertainty.** Casual viewing and an engaged
   audience (a "good" channel everyone actually watches) can differ ~3–4x in AVD, so the
   range spans both; a measured AVD from Studio collapses it.
-- `CPM(country)` — advertiser rate in PLN per 1000 impressions (`revenue.cpmPlnByCountry`).
+- `CPM(country)` — advertiser rate in PLN per 1000 impressions (`revenue.cpmPlnByCountry`,
+  `PL: 40 zł` reflecting 2026 PL ad rates, CTV and YouTube Premium share).
 - `nicheFactor` — CPM multiplier per YouTube category (`…playerMicroformatRenderer.category`,
   canonical English; all 17 categories are covered, plus Movies/Trailers/Documentary/Shows/Shorts).
 - `retention` — two length-decay curves (`base × minutes^exponent`) × per-category multiplier.
   A flat fraction would overestimate long videos (a 100-min film is not watched 50% through).
   `low` ≈ casual, `high` ≈ engaged; both fall as length grows.
-- Country is the **viewer** market (`ytcfg` / topbar). YouTube exposes no per-video
-  country, and CPM depends on the audience's country, which is never public — so it is a
-  stated assumption, not a fact about the channel.
+- Market (`country`) is detected per video (`core.detectVideoMarket`): explicit language
+  metadata → original (non-auto-dubbed) audio track → auto-generated ASR captions
+  (disambiguated by title/description when auto-dubbing produces multiple ASR tracks) →
+  title/description text heuristic → manual captions → viewer market fallback (`ytcfg`).
 - **Calibration.** Two knobs in `feature-flags.js → revenue`: `rpmScale` multiplies the
   prior RPM, and `rpmOverride` (PLN) pins it outright. Set them from a channel you can
-  verify in Studio. Example: a PL long-form news channel ran ~32–37 zł RPM; with the
-  default prior those same videos land in the upper half of the range.
+  verify in Studio. Calibrated against 2026 PL Studio benchmarks: a travel channel with
+  manual ad breaks (~19 zł RPM at ~10.3 min AVD) and a long-form news channel (~27–39 zł
+  RPM at ~37 min AVD).
 
 Rate basis (published ranges): Social Blade's calculator uses **$0.25–$4.00 USD RPM**;
 mediacube lists PL CPM **$5–$11**; MilX lists News & Politics CPM **$0.50–$30**.

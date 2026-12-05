@@ -235,6 +235,9 @@
     #clearBlur(el) {
       el.classList.remove("ytcal-low-quality");
       delete el.dataset.ytcalReason;
+      if (el.style && typeof el.style.removeProperty === "function") {
+        el.style.removeProperty("--ytcal-watched-pct");
+      }
       const overlay = el.querySelector(".ytcal-overlay");
       if (overlay) overlay.remove();
       const actions = el.querySelector(".ytcal-actions");
@@ -256,6 +259,9 @@
 
       if (isPlaylist) {
         delete el.dataset.ytcalVerdict;
+        if (el.style && typeof el.style.removeProperty === "function") {
+          el.style.removeProperty("--ytcal-watched-pct");
+        }
         if (blurPlaylistsOn() && !isPlaylistsPage()) {
           el.dataset.ytcalReason = "playlist";
           el.classList.add("ytcal-low-quality");
@@ -294,8 +300,17 @@
       }
 
       if (watchedHidden || verdictHidden) {
-        if (watchedHidden) el.dataset.ytcalReason = "watched";
-        else delete el.dataset.ytcalReason;
+        if (watchedHidden) {
+          el.dataset.ytcalReason = "watched";
+          if (el.style && typeof el.style.setProperty === "function") {
+            el.style.setProperty("--ytcal-watched-pct", `${watchedPct}%`);
+          }
+        } else {
+          delete el.dataset.ytcalReason;
+          if (el.style && typeof el.style.removeProperty === "function") {
+            el.style.removeProperty("--ytcal-watched-pct");
+          }
+        }
         el.classList.add("ytcal-low-quality");
         if (!el.querySelector(".ytcal-actions")) {
           this.#renderActions(el);

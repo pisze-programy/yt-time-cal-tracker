@@ -53,14 +53,14 @@ window.YTCAL_FEATURES = {
     rpmScale: 1.0,                  // multiply the prior RPM (calibration; ~1.5 for high-retention PL news)
     rpmOverride: null,              // absolute RPM in PLN that pins the estimate (own-channel calibration)
     cpmPlnByCountry: {              // advertiser CPM (PLN) by video market; _default is the fallback
-      PL: 30, CZ: 26, DE: 60, GB: 70, US: 100, CA: 75, AU: 85, CH: 85, NO: 80,
+      PL: 40, CZ: 26, DE: 60, GB: 70, US: 100, CA: 75, AU: 85, CH: 85, NO: 80,
       NL: 60, SE: 60, DK: 60, FI: 55, FR: 50, JP: 55, KR: 45, IT: 42, ES: 38,
-      PT: 32, BR: 16, MX: 18, TR: 12, RU: 12, UA: 10, IN: 5, _default: 30,
+      PT: 32, BR: 16, MX: 18, TR: 12, RU: 12, UA: 10, IN: 5, _default: 40,
     },
     nicheFactor: {                  // CPM multiplier per YouTube category
       default: 1.0, Finance: 2.0, Business: 1.8, "Science & Technology": 1.4,
-      Education: 1.2, "Howto & Style": 1.15, "News & Politics": 1.1, Sports: 1.0,
-      Documentary: 0.9, "Autos & Vehicles": 0.9, "Travel & Events": 0.9,
+      Education: 1.2, "Howto & Style": 1.15, "News & Politics": 1.05, Sports: 1.0,
+      Documentary: 0.9, "Autos & Vehicles": 0.9, "Travel & Events": 1.0,
       "People & Blogs": 0.85, "Film & Animation": 0.85, Comedy: 0.8, Entertainment: 0.8,
       Videoblogging: 0.75, Gaming: 0.7, Movies: 0.7, Trailers: 0.6, Shows: 0.6,
       Music: 0.5, "Pets & Animals": 0.5, "Nonprofits & Activism": 0.5,
