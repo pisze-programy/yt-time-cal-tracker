@@ -387,6 +387,27 @@ eq(
   "DE",
   "manual caption fallback still works when title has no language cues"
 );
+// Regression (IShowSpeed): ".com" social links in English descriptions must NOT trigger Portuguese/BR
+eq(
+  c.detectVideoMarket({
+    title: "THE RETURN TO ASIA - OFFICIAL TRAILER",
+    description:
+      "tts donations here/ https://streamlabs.com/ishowspeed " +
+      "IG: https://www.instagram.com/ishowspeed X: https://x.com/ishowspeed " +
+      "YT: https://youtube.com/@livespeedy https://youtube.com/@speeduniverse " +
+      "for donations here join my other channels",
+  }).country,
+  "US",
+  "English video with many .com links -> US (not BR from .com matching Portuguese 'com')"
+);
+eq(
+  c.detectVideoMarket({
+    title: "Como fazer uma viagem incrível pelo Brasil com pouco dinheiro",
+    description: "Inscreva-se para mais dicas: https://instagram.com/canal",
+  }).country,
+  "BR",
+  "Genuine Portuguese video still detects BR after URL stripping"
+);
 
 // calibration knobs: rpmScale multiplies the prior, rpmOverride pins RPM
 const baseRpm = c.estimateRevenue({ views: 100000, durationSec: 6000 });
@@ -647,6 +668,25 @@ eq(c.parseAgeHours("tydzień temu"), 24 * 7, "parseAgeHours: tydzień temu");
   eq(monthly.months[0].views, 30000, "months[0] = 11 miesięcy temu");
   eq(monthly.bestMonth.index, 9, "bestMonth tagged at index 9");
   eq(monthly.worstMonth.index, 0, "worstMonth tagged at index 0");
+
+  // Livestreams (Na żywo) are tracked in summary.streams and included in total & monthly bars
+  const withStreams = c.summarizeChannelAudit({
+    videos: [{ id: "v1", views: 100000, durationSec: 1200, ageHours: c.parseAgeHours("1 miesiąc temu") }],
+    streams: [{ id: "st1", views: 500000, durationSec: 10800, ageHours: c.parseAgeHours("2 miesiące temu") }],
+    shorts: [{ id: "s1", views: 1000000 }],
+    category: "Gaming",
+    country: "US",
+    nowMs: Date.UTC(2026, 11, 5),
+  });
+  eq(withStreams.long.count, 1, "summarizeChannelAudit: long.count excludes streams");
+  eq(withStreams.streams.count, 1, "summarizeChannelAudit: streams.count tracks streams");
+  eq(withStreams.streams.views, 500000, "summarizeChannelAudit: streams.views");
+  ok(withStreams.streams.revenue > withStreams.long.revenue, "3h 500k stream earns more than 20m 100k video");
+  ok(withStreams.months[9].views === 500000 && withStreams.months[9].revenueMid > 0, "streams appear in monthly bars");
+  ok(
+    Math.abs(withStreams.total.low - (withStreams.long.low + withStreams.streams.low + withStreams.shorts.low)) < 1e-6,
+    "total.low sums long + streams + shorts"
+  );
 }
 
 // --- verdict filter chips + tile scanner DOM-recycling & re-injection ---
@@ -1372,7 +1412,7 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
     header.appendChild(actionsHost);
     browse.appendChild(header);
 
-    const store = cachedPayload ? { ytcal_channel_audit_v2: { UCtest123: cachedPayload } } : {};
+    const store = cachedPayload ? { ytcal_channel_audit_v3: { UCtest123: cachedPayload } } : {};
     const caCtx = vm.createContext({
       Date,
       Math,

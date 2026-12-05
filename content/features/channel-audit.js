@@ -6,7 +6,7 @@
 
   const YTCAL = (window.YTCAL = window.YTCAL || {});
   const ORIGIN = "https://www.youtube.com";
-  const CACHE_KEY = "ytcal_channel_audit_v2";
+  const CACHE_KEY = "ytcal_channel_audit_v3";
   const MAX_CACHE_ENTRIES = 30;
   const VIDEOS_PARAMS = "EgZ2aWRlb3PyBgQKAjoA";
   const SHORTS_PARAMS = "EgZzaG9ydHPyBgUKA5oBAA==";
@@ -384,6 +384,7 @@
       let channelTitle = "";
       let videosParams = VIDEOS_PARAMS;
       let shortsParams = SHORTS_PARAMS;
+      let streamsParams = null;
 
       const browse = this.#activeBrowse();
       const data = browse ? YTCAL.core.getRendererData(browse) : null;
@@ -407,6 +408,7 @@
         if (!url || !params) continue;
         if (/\/videos$/i.test(url)) videosParams = params;
         else if (/\/shorts$/i.test(url)) shortsParams = params;
+        else if (/\/streams$/i.test(url)) streamsParams = params;
       }
 
       if (!channelId) {
@@ -439,7 +441,7 @@
         )
       );
 
-      return { channelId, channelTitle, videosParams, shortsParams, hasMembershipBtn };
+      return { channelId, channelTitle, videosParams, shortsParams, streamsParams, hasMembershipBtn };
     }
 
     #sync() {
@@ -700,7 +702,9 @@
       const nowMs = Date.now();
       const cutoffMs = nowMs - MS_12M;
       const videos = [];
+      const streams = [];
       let shorts = [];
+      let streamsParams = ident.streamsParams || null;
       let truncatedVideos = false;
       let truncatedShorts = false;
       let partialWarning = null;
@@ -731,6 +735,24 @@
             page === 1
               ? await client.post("browse", { browseId: channelId, params: ident.videosParams })
               : await client.post("browse", { continuation: cont });
+          if (page === 1 && !streamsParams) {
+            const respTabs =
+              resp &&
+              resp.contents &&
+              resp.contents.twoColumnBrowseResultsRenderer &&
+              Array.isArray(resp.contents.twoColumnBrowseResultsRenderer.tabs)
+                ? resp.contents.twoColumnBrowseResultsRenderer.tabs
+                : [];
+            for (const t of respTabs) {
+              const ep = t && t.tabRenderer && t.tabRenderer.endpoint;
+              const url = ep && ep.commandMetadata && ep.commandMetadata.webCommandMetadata && ep.commandMetadata.webCommandMetadata.url;
+              const params = ep && ep.browseEndpoint && ep.browseEndpoint.params;
+              if (url && params && /\/streams$/i.test(url)) {
+                streamsParams = params;
+                break;
+              }
+            }
+          }
           const parsed = core.parseBrowseItems(resp, "video");
           let lastAgeTxt = "";
           for (const item of parsed.items) {
@@ -744,7 +766,7 @@
             videos.push(item);
           }
 
-          progress.pct = Math.min(48, 12 + page * 6);
+          progress.pct = Math.min(38, 10 + page * 5);
           progress.detail =
             `${videos.length} filmów` + (lastAgeTxt ? ` · ${lastAgeTxt}` : "");
           this.#renderProgress(progress);
@@ -752,6 +774,48 @@
           cont = parsed.continuation;
           if (reachedCutoff || !cont || !parsed.items.length) break;
           if (page === cfg.maxPagesPerTab) truncatedVideos = true;
+        }
+
+        // ---- Phase 1b: Livestreams / Na żywo (only if channel has a /streams tab) ----
+        if (streamsParams) {
+          progress.stage = "1/3 · Pobieranie transmisji na żywo…";
+          progress.pct = 42;
+          progress.detail = "Ładowanie archiwum transmisji…";
+          this.#renderProgress(progress);
+
+          const seenStreamIds = new Set();
+          let stCont = null;
+          let stCutoff = false;
+          try {
+            for (let page = 1; page <= cfg.maxPagesPerTab; page++) {
+              const resp =
+                page === 1
+                  ? await client.post("browse", { browseId: channelId, params: streamsParams })
+                  : await client.post("browse", { continuation: stCont });
+              const parsed = core.parseBrowseItems(resp, "video");
+              let lastAgeTxt = "";
+              for (const item of parsed.items) {
+                if (!item.id || seenStreamIds.has(item.id) || seenVideoIds.has(item.id)) continue;
+                seenStreamIds.add(item.id);
+                if (item.ageText) lastAgeTxt = item.ageText;
+                if (item.ageHours != null && item.ageHours >= HOURS_12M) {
+                  stCutoff = true;
+                  continue;
+                }
+                streams.push(item);
+              }
+              progress.pct = Math.min(52, 42 + page * 2);
+              progress.detail =
+                `${streams.length} transmisji` + (lastAgeTxt ? ` · ${lastAgeTxt}` : "");
+              this.#renderProgress(progress);
+
+              stCont = parsed.continuation;
+              if (stCutoff || !stCont || !parsed.items.length) break;
+              if (page === cfg.maxPagesPerTab) truncatedVideos = true;
+            }
+          } catch (err) {
+            if (err && err.name === "AbortError") throw err;
+          }
         }
 
         // ---- Phase 2: Shorts (paginate + probe page tail + binary search 12m cutoff) ----
@@ -845,7 +909,7 @@
         progress.pct = 82;
         this.#renderProgress(progress);
 
-        const pool = videos.length ? videos : shorts;
+        const pool = videos.length ? videos : streams.length ? streams : shorts;
         const sampleIds = [];
         if (pool.length) {
           const n = Math.min(cfg.sampleCount, pool.length);
@@ -927,6 +991,7 @@
 
         const summary = core.summarizeChannelAudit({
           videos,
+          streams,
           shorts,
           category,
           country,
@@ -962,7 +1027,7 @@
         this.#running = false;
         this.#abort = null;
         this.#syncOpenState();
-        if (videos.length > 0) {
+        if (videos.length > 0 || streams.length > 0) {
           // Graceful degradation: show partial results if we already fetched videos.
           const country = (ytcfgGet("GL") || "PL").toUpperCase();
           const c = core.revenueConfig();
@@ -981,7 +1046,7 @@
             truncatedVideos: true,
             truncatedShorts: true,
             partialWarning: `Wynik częściowy (${err.message || "limit zapytań"}).`,
-            summary: core.summarizeChannelAudit({ videos, shorts, country, nowMs }),
+            summary: core.summarizeChannelAudit({ videos, streams, shorts, country, nowMs }),
           };
           this.#renderResult();
         } else {
@@ -1214,6 +1279,14 @@
               `Długie (${s.long.count} · ${formatViewsCompact(s.long.views)} wyśw.): `,
               h("b", null, `~${formatPlnCompact(s.long.low)}–${formatPlnCompact(s.long.high)} zł`)
             ),
+            s.streams && s.streams.count > 0
+              ? h(
+                  "span",
+                  null,
+                  `Transmisje (${s.streams.count} · ${formatViewsCompact(s.streams.views)} wyśw.): `,
+                  h("b", null, `~${formatPlnCompact(s.streams.low)}–${formatPlnCompact(s.streams.high)} zł`)
+                )
+              : null,
             s.shorts.count > 0
               ? h(
                   "span",
@@ -1235,7 +1308,13 @@
             h(
               "div",
               { className: "ytcal-ca-mhead-left" },
-              h("span", { className: "ytcal-ca-card-label" }, "Szacowane zarobki miesięcznie (długie filmy)"),
+              h(
+                "span",
+                { className: "ytcal-ca-card-label" },
+                s.streams && s.streams.count > 0
+                  ? "Szacowane zarobki miesięcznie (filmy i transmisje)"
+                  : "Szacowane zarobki miesięcznie (długie filmy)"
+              ),
               h(
                 "span",
                 { className: `ytcal-ca-trend-badge is-${s.trend.status}` },
@@ -1245,7 +1324,7 @@
             h(
               "span",
               { className: "ytcal-ca-qnote" },
-              `${formatFilmCount(s.long.count)} · ${formatViewsCompact(s.long.views)} wyśw.`
+              `${formatFilmCount(s.long.count + (s.streams ? s.streams.count : 0))} · ${formatViewsCompact(s.long.views + (s.streams ? s.streams.views : 0))} wyśw.`
             )
           ),
           chartBody

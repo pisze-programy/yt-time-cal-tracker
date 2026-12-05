@@ -972,8 +972,20 @@
       return { country: isUa ? "UA" : "RU", lang: isUa ? "uk" : "ru", source: "text-script" };
     }
 
+    // Strip URLs, domains, emails and @handles before Latin stopword scoring so
+    // tokens like ".com" in social links never trigger Portuguese ("com") or other languages.
+    const stripNoise = (s) =>
+      String(s || "")
+        .replace(/https?:\/\/\S+/gi, " ")
+        .replace(/\bwww\.\S+/gi, " ")
+        .replace(/\b[\w.-]+\.(?:com|org|net|io|gg|tv|me|co|pl|de|fr|es|br|uk|ru|store|app|link|ly)\b[^\s]*/gi, " ")
+        .replace(/\S+@\S+/g, " ")
+        .replace(/@[\w.-]+/g, " ");
+
     // Latin language scoring (title weighted 3x because descriptions sometimes contain links/loanwords)
-    const textWeighted = `${title || ""} ${title || ""} ${title || ""} ${description || ""}`.toLowerCase();
+    const cleanTitle = stripNoise(title);
+    const cleanDesc = stripNoise(description);
+    const textWeighted = `${cleanTitle} ${cleanTitle} ${cleanTitle} ${cleanDesc}`.toLowerCase();
     const countMatches = (re) => (textWeighted.match(re) || []).length;
 
     const scores = {
@@ -998,7 +1010,7 @@
       it:
         countMatches(/\b(che|non|per|una|con|del|della|sono|anche|più|questo|dalla|degli|nella)\b/g) * 3,
       en:
-        countMatches(/\b(the|and|for|that|with|this|from|your|have|are|was|what|how|why|about|into|more|will|can|not|you|out|all|new)\b/g) * 3,
+        countMatches(/\b(the|and|for|that|with|this|from|your|have|are|was|what|how|why|about|into|more|will|can|not|you|out|all|new|here|our|my|his|her|they|them|their|other|just|when|where|who|been)\b/g) * 3,
     };
 
     let bestLang = null;
@@ -1460,6 +1472,7 @@
   // spadkowa / mieszana), and a concise Polish analytical summary.
   function summarizeChannelAudit({
     videos = [],
+    streams = [],
     shorts = [],
     category = null,
     country = null,
@@ -1509,55 +1522,75 @@
     let longHigh = 0;
     let longWhLow = 0;
     let longWhHigh = 0;
+    let longCount = 0;
+    let streamCount = 0;
+    let streamViews = 0;
+    let streamLow = 0;
+    let streamHigh = 0;
     const durations = [];
     const scoredVideos = [];
 
-    for (const v of videos) {
-      const views = Number(v.views) || 0;
-      const ageHours = Number.isFinite(v.ageHours) ? v.ageHours : null;
-      if (ageHours != null && ageHours >= HOURS_12M) continue;
-      const dur = Number.isFinite(v.durationSec) && v.durationSec > 0 ? v.durationSec : undefined;
-      if (dur) durations.push(dur);
-      const rev = views > 0 ? estimateRevenue({ views, durationSec: dur, category, country }) : null;
-      const rLow = rev ? rev.low : 0;
-      const rHigh = rev ? rev.high : 0;
-      longViews += views;
-      longLow += rLow;
-      longHigh += rHigh;
-      if (rev) {
-        longWhLow += rev.watchHoursLow;
-        longWhHigh += rev.watchHoursHigh;
-      }
-      scoredVideos.push({
-        id: v.id,
-        title: v.title || "",
-        views,
-        durationSec: dur || null,
-        ageHours,
-        revenueMid: rev ? rev.revenue : 0,
-      });
+    const ingestLong = (list, isStream) => {
+      for (const v of list) {
+        const views = Number(v.views) || 0;
+        const ageHours = Number.isFinite(v.ageHours) ? v.ageHours : null;
+        if (ageHours != null && ageHours >= HOURS_12M) continue;
+        const dur = Number.isFinite(v.durationSec) && v.durationSec > 0 ? v.durationSec : undefined;
+        if (dur) durations.push(dur);
+        const rev = views > 0 ? estimateRevenue({ views, durationSec: dur, category, country }) : null;
+        const rLow = rev ? rev.low : 0;
+        const rHigh = rev ? rev.high : 0;
+        if (isStream) {
+          streamCount += 1;
+          streamViews += views;
+          streamLow += rLow;
+          streamHigh += rHigh;
+        } else {
+          longCount += 1;
+          longViews += views;
+          longLow += rLow;
+          longHigh += rHigh;
+        }
+        if (rev) {
+          longWhLow += rev.watchHoursLow;
+          longWhHigh += rev.watchHoursHigh;
+        }
+        scoredVideos.push({
+          id: v.id,
+          title: v.title || "",
+          views,
+          durationSec: dur || null,
+          ageHours,
+          isStream,
+          revenueMid: rev ? rev.revenue : 0,
+        });
 
-      if (ageHours != null) {
-        const monthsAgo = clamp(Math.floor(ageHours / HOURS_MONTH), 0, 11);
-        const m = months[11 - monthsAgo];
-        m.videos += 1;
-        m.views += views;
-        m.low += rLow;
-        m.high += rHigh;
+        if (ageHours != null) {
+          const monthsAgo = clamp(Math.floor(ageHours / HOURS_MONTH), 0, 11);
+          const m = months[11 - monthsAgo];
+          m.videos += 1;
+          m.views += views;
+          m.low += rLow;
+          m.high += rHigh;
 
-        // Map [0, 3m) -> q=3, [3m, 6m) -> q=2, [6m, 9m) -> q=1, [9m, 12m) -> q=0
-        const qIdx = clamp(3 - Math.floor(monthsAgo / 3), 0, 3);
-        const q = quarters[qIdx];
-        q.videos += 1;
-        q.views += views;
-        q.low += rLow;
-        q.high += rHigh;
-        if (ageHours >= HOURS_7D) {
-          q.matureCount += 1;
-          q.matureViews += views;
+          // Map [0, 3m) -> q=3, [3m, 6m) -> q=2, [6m, 9m) -> q=1, [9m, 12m) -> q=0
+          const qIdx = clamp(3 - Math.floor(monthsAgo / 3), 0, 3);
+          const q = quarters[qIdx];
+          q.videos += 1;
+          q.views += views;
+          q.low += rLow;
+          q.high += rHigh;
+          if (ageHours >= HOURS_7D) {
+            q.matureCount += 1;
+            q.matureViews += views;
+          }
         }
       }
-    }
+    };
+
+    ingestLong(videos, false);
+    ingestLong(streams, true);
+    const combinedLongViews = longViews + streamViews;
 
     let shortViews = 0;
     let shortLow = 0;
@@ -1585,9 +1618,10 @@
     const medianDurMin = durations.length ? durations[Math.floor(durations.length / 2)] / 60 : 0;
 
     const longMid = Math.sqrt(Math.max(0, longLow * longHigh));
+    const streamMid = Math.sqrt(Math.max(0, streamLow * streamHigh));
     const shortMid = Math.sqrt(Math.max(0, shortLow * shortHigh));
-    const totalLow = longLow + shortLow;
-    const totalHigh = longHigh + shortHigh;
+    const totalLow = longLow + streamLow + shortLow;
+    const totalHigh = longHigh + streamHigh + shortHigh;
     const totalMid = Math.sqrt(Math.max(0, totalLow * totalHigh));
 
     const nonEmptyMonths = [];
@@ -1611,7 +1645,7 @@
     for (const q of quarters) {
       q.revenueMid = Math.sqrt(Math.max(0, q.low * q.high));
       q.avgViews = q.matureCount > 0 ? q.matureViews / q.matureCount : q.videos > 0 ? q.views / q.videos : 0;
-      q.sharePct = longViews > 0 ? (q.views / longViews) * 100 : 0;
+      q.sharePct = combinedLongViews > 0 ? (q.views / combinedLongViews) * 100 : 0;
       if (q.videos > 0) nonEmpty.push(q);
     }
 
@@ -1719,12 +1753,12 @@
       .slice(0, 3)
       .map((v) => ({
         ...v,
-        sharePct: longViews > 0 ? (v.views / longViews) * 100 : 0,
+        sharePct: combinedLongViews > 0 ? (v.views / combinedLongViews) * 100 : 0,
       }));
 
     return {
       long: {
-        count: scoredVideos.length,
+        count: longCount,
         views: longViews,
         low: longLow,
         high: longHigh,
@@ -1735,6 +1769,16 @@
         rpmHigh: longViews > 0 ? longHigh / (longViews / 1000) : 0,
         rpm: longViews > 0 ? longMid / (longViews / 1000) : 0,
         medianDurMin,
+      },
+      streams: {
+        count: streamCount,
+        views: streamViews,
+        low: streamLow,
+        high: streamHigh,
+        revenue: streamMid,
+        rpmLow: streamViews > 0 ? streamLow / (streamViews / 1000) : 0,
+        rpmHigh: streamViews > 0 ? streamHigh / (streamViews / 1000) : 0,
+        rpm: streamViews > 0 ? streamMid / (streamViews / 1000) : 0,
       },
       shorts: {
         count: shortCount,
@@ -1747,7 +1791,7 @@
         rpm: shortViews > 0 ? shortMid / (shortViews / 1000) : 0,
       },
       total: {
-        views: longViews + shortViews,
+        views: combinedLongViews + shortViews,
         low: totalLow,
         high: totalHigh,
         revenue: totalMid,
