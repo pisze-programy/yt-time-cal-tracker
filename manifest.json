@@ -44,6 +44,7 @@
         "content/features/quality-filter.js",
         "content/features/score-badge.js",
         "content/features/watch-stats.js",
+        "content/features/channel-audit.js",
         "content.js"
       ],
       "css": [

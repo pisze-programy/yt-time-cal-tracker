@@ -14,7 +14,7 @@
   // These only affect on-screen rendering, so they are skipped while the tab/window
   // is idle. The time tracker is intentionally NOT in this set: background/PiP
   // watching must keep being tracked.
-  const VISIBLE_ONLY = new Set(["qualityFilter", "scoreBadge", "watchStats"]);
+  const VISIBLE_ONLY = new Set(["qualityFilter", "scoreBadge", "watchStats", "channelAudit"]);
 
   function enabled(key) {
     return F[key] !== false;
@@ -35,6 +35,7 @@
       ["qualityFilter", YTCAL.QualityFilterFeature],
       ["scoreBadge", YTCAL.ScoreBadgeFeature],
       ["watchStats", YTCAL.WatchStatsFeature],
+      ["channelAudit", YTCAL.ChannelAuditFeature],
     ];
     for (const [key, Cls] of registry) {
       if (enabled(key) && typeof Cls === "function") {
@@ -93,7 +94,7 @@
         t &&
           t.nodeType === 1 &&
           typeof t.closest === "function" &&
-          t.closest(".ytcal-watch-stats, .ytcal-filter-bar")
+          t.closest(".ytcal-watch-stats, .ytcal-filter-bar, .ytcal-channel-audit, .ytcal-channel-action")
       );
     const hasExternalMutation = (records) => {
       for (const r of records) {

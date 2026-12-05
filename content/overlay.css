@@ -1,30 +1,68 @@
-/* overlay.css — dark-glass UI system: low-quality blur mask, verdict badges,
-   floating bottom filter dock, and watch-page analytics card. */
+/* overlay.css — clean, YouTube-native UI system (light + dark):
+   low-quality blur mask, restrained verdict badges, neutral filter dock,
+   watch-page analytics card, and 12-month channel revenue chart. */
 
 :root {
-  --ytcal-glass-bg: rgba(14, 14, 18, 0.76);
-  --ytcal-glass-border: rgba(255, 255, 255, 0.12);
-  --ytcal-surface: rgba(255, 255, 255, 0.045);
-  --ytcal-surface-hover: rgba(255, 255, 255, 0.09);
-  --ytcal-text: #f3f4f6;
-  --ytcal-text-muted: rgba(243, 244, 246, 0.62);
+  --ytcal-panel-bg: #ffffff;
+  --ytcal-surface: #f4f4f5;
+  --ytcal-surface-hover: #e7e7ea;
+  --ytcal-dock-bg: rgba(255, 255, 255, 0.92);
+  --ytcal-border: rgba(0, 0, 0, 0.14);
+  --ytcal-border-subtle: rgba(0, 0, 0, 0.08);
+  --ytcal-text: #0f0f0f;
+  --ytcal-text-secondary: #3f3f46;
+  --ytcal-text-muted: #606060;
+  --ytcal-chart-bar: #1f77b4;
+  --ytcal-chart-bar-hover: #175c8c;
+  --ytcal-grid: rgba(0, 0, 0, 0.09);
+  --ytcal-axis: rgba(0, 0, 0, 0.28);
+  --ytcal-col-hover: rgba(0, 0, 0, 0.035);
+  --ytcal-positive: #15803d;
+  --ytcal-negative: #b91c1c;
+  --ytcal-warn-text: #92400e;
+  --ytcal-warn-bg: #fef3c7;
+  --ytcal-warn-border: #e5c158;
+  --ytcal-shadow-dock: 0 6px 24px rgba(0, 0, 0, 0.14);
+}
+
+html[dark] {
+  --ytcal-panel-bg: #181818;
+  --ytcal-surface: #242424;
+  --ytcal-surface-hover: #303030;
+  --ytcal-dock-bg: rgba(24, 24, 24, 0.92);
+  --ytcal-border: rgba(255, 255, 255, 0.14);
+  --ytcal-border-subtle: rgba(255, 255, 255, 0.08);
+  --ytcal-text: #f1f1f1;
+  --ytcal-text-secondary: #d4d4d8;
+  --ytcal-text-muted: #a1a1aa;
+  --ytcal-chart-bar: #3b82c4;
+  --ytcal-chart-bar-hover: #5299d9;
+  --ytcal-grid: rgba(255, 255, 255, 0.1);
+  --ytcal-axis: rgba(255, 255, 255, 0.28);
+  --ytcal-col-hover: rgba(255, 255, 255, 0.045);
+  --ytcal-positive: #4ade80;
+  --ytcal-negative: #f87171;
+  --ytcal-warn-text: #fde68a;
+  --ytcal-warn-bg: rgba(217, 119, 6, 0.14);
+  --ytcal-warn-border: rgba(245, 158, 11, 0.35);
+  --ytcal-shadow-dock: 0 8px 28px rgba(0, 0, 0, 0.5);
 }
 
 /* Band color palette — rich, distinct background colors visible at a glance */
-.ytcal-band-low        { --ytcal-bg: rgba(198, 40, 40, 0.92);  --ytcal-border: rgba(255, 138, 128, 0.45); --ytcal-accent: #ff8a80; }
-.ytcal-band-weak       { --ytcal-bg: rgba(230, 81, 0, 0.92);   --ytcal-border: rgba(255, 183, 77, 0.45);  --ytcal-accent: #ffb74d; }
-.ytcal-band-average    { --ytcal-bg: rgba(158, 157, 36, 0.92); --ytcal-border: rgba(240, 244, 195, 0.45); --ytcal-accent: #dce775; }
-.ytcal-band-good       { --ytcal-bg: rgba(104, 159, 56, 0.92); --ytcal-border: rgba(220, 237, 200, 0.45); --ytcal-accent: #aed581; }
-.ytcal-band-strong     { --ytcal-bg: rgba(46, 125, 50, 0.92);  --ytcal-border: rgba(165, 214, 167, 0.45); --ytcal-accent: #81c784; }
-.ytcal-band-excellent  { --ytcal-bg: rgba(21, 101, 192, 0.92); --ytcal-border: rgba(144, 202, 249, 0.45); --ytcal-accent: #64b5f6; }
-.ytcal-band-top        { --ytcal-bg: rgba(106, 27, 154, 0.92); --ytcal-border: rgba(206, 147, 216, 0.50); --ytcal-accent: #ce93d8; }
-.ytcal-band-suspicious { --ytcal-bg: rgba(179, 107, 0, 0.92);  --ytcal-border: rgba(255, 213, 79, 0.45);  --ytcal-accent: #ffd54f; }
+.ytcal-band-low        { --ytcal-bg: rgba(198, 40, 40, 0.92);  --ytcal-band-border: rgba(255, 138, 128, 0.45); --ytcal-accent: #ff8a80; }
+.ytcal-band-weak       { --ytcal-bg: rgba(230, 81, 0, 0.92);   --ytcal-band-border: rgba(255, 183, 77, 0.45);  --ytcal-accent: #ffb74d; }
+.ytcal-band-average    { --ytcal-bg: rgba(158, 157, 36, 0.92); --ytcal-band-border: rgba(240, 244, 195, 0.45); --ytcal-accent: #dce775; }
+.ytcal-band-good       { --ytcal-bg: rgba(104, 159, 56, 0.92); --ytcal-band-border: rgba(220, 237, 200, 0.45); --ytcal-accent: #aed581; }
+.ytcal-band-strong     { --ytcal-bg: rgba(46, 125, 50, 0.92);  --ytcal-band-border: rgba(165, 214, 167, 0.45); --ytcal-accent: #81c784; }
+.ytcal-band-excellent  { --ytcal-bg: rgba(21, 101, 192, 0.92); --ytcal-band-border: rgba(144, 202, 249, 0.45); --ytcal-accent: #64b5f6; }
+.ytcal-band-top        { --ytcal-bg: rgba(106, 27, 154, 0.92); --ytcal-band-border: rgba(206, 147, 216, 0.50); --ytcal-accent: #ce93d8; }
+.ytcal-band-suspicious { --ytcal-bg: rgba(179, 107, 0, 0.92);  --ytcal-band-border: rgba(255, 213, 79, 0.45);  --ytcal-accent: #ffd54f; }
 
 .ytcal-low-quality {
   position: relative !important;
 }
 
-/* Blur layer — frosted dark glass mask. */
+/* Blur layer — frosted dark mask. */
 .ytcal-overlay {
   position: absolute;
   inset: 0;
@@ -57,7 +95,6 @@
 [data-ytcal-reason="watched"] > .ytcal-overlay::after {
   width: var(--ytcal-watched-pct, 100%);
   background: #ff0033;
-  box-shadow: 0 0 8px rgba(255, 0, 51, 0.55);
 }
 
 /* Idle = hidden tab or unfocused window: skip expensive backdrop-filter. */
@@ -95,30 +132,29 @@ html.ytcal-idle .ytcal-low-quality {
 .ytcal-btn {
   width: 32px;
   height: 32px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 50%;
   cursor: pointer;
   display: grid;
   place-items: center;
   color: #f3f4f6;
-  background: rgba(15, 15, 20, 0.78);
+  background: rgba(15, 15, 15, 0.82);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
   transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
 }
 
 .ytcal-btn:hover {
-  transform: scale(1.08);
+  transform: scale(1.06);
+  background: rgba(34, 34, 34, 0.94);
 }
 
 .ytcal-reveal:hover {
-  background: rgba(16, 185, 129, 0.85);
-  border-color: rgba(52, 211, 153, 0.6);
+  border-color: rgba(74, 222, 128, 0.6);
 }
 
 .ytcal-dismiss:hover {
-  background: rgba(239, 68, 68, 0.85);
   border-color: rgba(248, 113, 113, 0.6);
 }
 
@@ -137,7 +173,7 @@ html.ytcal-idle .ytcal-low-quality {
   margin-inline-start: 6px;
   padding: 2px 9px;
   border-radius: 999px;
-  border: 1px solid var(--ytcal-border, rgba(255, 255, 255, 0.28));
+  border: 1px solid var(--ytcal-band-border, rgba(255, 255, 255, 0.28));
   background: var(--ytcal-bg, #374151);
   font: 700 11.5px/1.5 Inter, Roboto, Arial, sans-serif;
   letter-spacing: 0.2px;
@@ -195,7 +231,7 @@ html.ytcal-idle .ytcal-filter-bar {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--ytcal-border, rgba(255, 255, 255, 0.25));
+  border: 1px solid var(--ytcal-band-border, rgba(255, 255, 255, 0.25));
   border-radius: 999px;
   padding: 5px 12px;
   font: 600 12px/1.3 Inter, Roboto, Arial, sans-serif;
@@ -248,12 +284,12 @@ html.ytcal-idle .ytcal-filter-bar {
   display: flex;
   flex-direction: column;
   margin: 0 0 10px;
-  padding: 8px 44px 8px 10px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.025) 100%);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
-  font: 500 12.5px/1.4 Inter, Roboto, Arial, sans-serif;
+  padding: 8px 42px 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ytcal-border);
+  background: var(--ytcal-panel-bg);
+  font: 500 12.5px/1.4 Roboto, Inter, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
   color: var(--ytcal-text);
 }
 
@@ -277,8 +313,8 @@ html.ytcal-idle .ytcal-filter-bar {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  border: 1px solid var(--ytcal-border-subtle);
   background: var(--ytcal-surface);
   color: var(--ytcal-text);
   white-space: nowrap;
@@ -287,53 +323,52 @@ html.ytcal-idle .ytcal-filter-bar {
 
 .ytcal-watch-stats .ytcal-pill:hover {
   background: var(--ytcal-surface-hover);
-  border-color: rgba(255, 255, 255, 0.15);
+  border-color: var(--ytcal-border);
 }
 
 .ytcal-watch-stats .ytcal-pill-label {
   font-size: 11px;
   font-weight: 500;
   color: var(--ytcal-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.35px;
 }
 
 .ytcal-watch-stats .ytcal-pill b {
-  font-weight: 700;
-  color: #fff;
+  font-weight: 600;
+  color: var(--ytcal-text);
 }
 
 .ytcal-watch-stats .ytcal-pill-sub {
-  padding-left: 4px;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  padding-left: 6px;
+  border-left: 1px solid var(--ytcal-border);
   font-size: 11px;
   color: var(--ytcal-text-muted);
 }
 
 .ytcal-watch-stats .ytcal-pill-muted {
-  opacity: 0.6;
+  opacity: 0.65;
 }
 
-/* Estimated-earnings pill + SocialBlade button. */
+/* Estimated-earnings pill + SocialBlade link: clean, no yellow neon clash. */
 .ytcal-watch-stats .ytcal-money {
-  border-color: rgba(250, 204, 21, 0.22);
-  background: rgba(250, 204, 21, 0.07);
+  border-color: var(--ytcal-border);
+  background: var(--ytcal-surface);
 }
 
 .ytcal-watch-stats .ytcal-money b {
-  color: #fde047;
+  color: var(--ytcal-text);
+  font-weight: 700;
 }
 
 .ytcal-watch-stats .ytcal-sb-link {
-  color: var(--ytcal-text);
+  color: var(--ytcal-text-secondary);
   text-decoration: none;
-  font-weight: 600;
+  font-weight: 500;
   font-size: 11.5px;
 }
 
 .ytcal-watch-stats .ytcal-sb-link:hover {
-  border-color: rgba(255, 255, 255, 0.28);
-  color: #fff;
+  border-color: var(--ytcal-border);
+  color: var(--ytcal-text);
 }
 
 /* Animated collapsible 3-column analytics drawer. */
@@ -341,13 +376,16 @@ html.ytcal-idle .ytcal-filter-bar {
   max-height: 0;
   overflow: hidden;
   opacity: 0;
-  transition: max-height 0.24s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease, margin-top 0.2s ease;
+  visibility: hidden;
+  transition: max-height 0.24s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease, margin-top 0.2s ease, visibility 0s linear 0.24s;
 }
 
 .ytcal-details.open {
-  max-height: 320px;
+  max-height: 360px;
   opacity: 1;
+  visibility: visible;
   margin-top: 10px;
+  transition: max-height 0.24s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease, margin-top 0.2s ease, visibility 0s linear 0s;
 }
 
 .ytcal-grid {
@@ -361,9 +399,9 @@ html.ytcal-idle .ytcal-filter-bar {
   flex-direction: column;
   gap: 6px;
   padding: 9px 11px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(0, 0, 0, 0.24);
+  border-radius: 8px;
+  border: 1px solid var(--ytcal-border-subtle);
+  background: var(--ytcal-surface);
 }
 
 .ytcal-metric-top {
@@ -377,22 +415,23 @@ html.ytcal-idle .ytcal-filter-bar {
 
 .ytcal-metric-top b {
   font-size: 12px;
-  font-weight: 700;
-  color: #fff;
+  font-weight: 600;
+  color: var(--ytcal-text);
+  text-align: right;
 }
 
 .ytcal-bar-track {
   height: 4px;
   width: 100%;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  background: var(--ytcal-grid);
   overflow: hidden;
 }
 
 .ytcal-bar-fill {
   height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #38bdf8, #34d399);
+  border-radius: 2px;
+  background: var(--ytcal-chart-bar);
 }
 
 .ytcal-metric-sub {
@@ -408,17 +447,17 @@ html.ytcal-idle .ytcal-filter-bar {
   margin-top: 8px;
   padding: 7px 11px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--ytcal-surface);
   font-size: 11px;
   color: var(--ytcal-text-muted);
 }
 
 .ytcal-meta-footer b {
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--ytcal-text-secondary);
   font-weight: 600;
 }
 
-/* Expander button — top-right, YT-style rounded-full tonal button. */
+/* Expander button — top-right, YT-style flat tonal button. */
 .ytcal-expand {
   position: absolute;
   top: 7px;
@@ -427,19 +466,19 @@ html.ytcal-idle .ytcal-filter-bar {
   height: 30px;
   padding: 0;
   box-sizing: border-box;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--ytcal-border-subtle);
   border-radius: 9999px;
   cursor: pointer;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--ytcal-surface);
   color: var(--ytcal-text);
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.14s ease, border-color 0.14s ease;
 }
 
 .ytcal-expand:hover {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.2);
+  background: var(--ytcal-surface-hover);
+  border-color: var(--ytcal-border);
 }
 
 .ytcal-expand svg {
@@ -460,4 +499,527 @@ html.ytcal-hide-playables ytd-rich-section-renderer[page-subtype="home"]:has(
 html.ytcal-hide-playables ytd-guide-entry-renderer:has(a[href^="/playables"]),
 html.ytcal-hide-playables ytd-mini-guide-entry-renderer:has(a[href^="/playables"]) {
   display: none !important;
+}
+
+/* ---- Channel 12-month audit: clean green CTA button + crisp analytics panel ---- */
+.ytcal-channel-action {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ytcal-earn-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 16px;
+  box-sizing: border-box;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: #15803d;
+  color: #ffffff;
+  font: 500 14px/1 Roboto, Inter, Arial, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease;
+}
+
+.ytcal-earn-btn:hover {
+  background: #166534;
+}
+
+.ytcal-earn-btn.is-active {
+  background: #14532d;
+}
+
+.ytcal-earn-btn.is-loading svg {
+  animation: ytcal-spin 1.1s linear infinite;
+}
+
+.ytcal-earn-btn svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+@keyframes ytcal-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.ytcal-channel-audit {
+  width: 100%;
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  margin: 0 auto;
+  max-width: 1284px;
+  box-sizing: border-box;
+  transition: max-height 0.26s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease, margin 0.2s ease, visibility 0s linear 0.26s;
+  font: 400 13px/1.45 Roboto, Inter, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ytcal-text);
+}
+
+.ytcal-channel-audit.open {
+  max-height: 1100px;
+  opacity: 1;
+  visibility: visible;
+  margin: 12px auto 8px;
+  transition: max-height 0.26s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease, margin 0.2s ease, visibility 0s linear 0s;
+}
+
+.ytcal-ca-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--ytcal-border);
+  background: var(--ytcal-panel-bg);
+}
+
+.ytcal-ca-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.ytcal-ca-title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ytcal-ca-heading {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ytcal-text);
+  margin-right: 4px;
+}
+
+.ytcal-ca-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ytcal-ca-updated {
+  font-size: 11.5px;
+  color: var(--ytcal-text-muted);
+  margin-right: 4px;
+}
+
+.ytcal-ca-btn-subtle {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--ytcal-border);
+  background: var(--ytcal-surface);
+  color: var(--ytcal-text);
+  font: 500 11.5px/1.3 Roboto, Inter, Arial, sans-serif;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.ytcal-ca-btn-subtle:hover {
+  background: var(--ytcal-surface-hover);
+}
+
+.ytcal-ca-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ytcal-border-subtle);
+  background: var(--ytcal-surface);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ytcal-text-secondary);
+}
+
+.ytcal-ca-pill.is-warn {
+  border-color: var(--ytcal-warn-border);
+  background: var(--ytcal-warn-bg);
+  color: var(--ytcal-warn-text);
+}
+
+.ytcal-ca-pill.is-info {
+  border-color: var(--ytcal-border);
+  background: var(--ytcal-surface);
+  color: var(--ytcal-text-secondary);
+}
+
+.ytcal-ca-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--ytcal-grid);
+  border-top-color: var(--ytcal-chart-bar);
+  animation: ytcal-spin 0.8s linear infinite;
+}
+
+.ytcal-ca-progress-track {
+  height: 5px;
+  width: 100%;
+  border-radius: 3px;
+  background: var(--ytcal-grid);
+  overflow: hidden;
+}
+
+.ytcal-ca-progress-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--ytcal-chart-bar);
+  transition: width 0.25s ease;
+}
+
+.ytcal-ca-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ytcal-text-muted);
+}
+
+.ytcal-ca-msg {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.ytcal-ca-notice {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ytcal-warn-border);
+  background: var(--ytcal-warn-bg);
+  font-size: 12px;
+  color: var(--ytcal-warn-text);
+}
+
+/* Compact 2-line revenue summary: clean typography, no colored gradient box. */
+.ytcal-ca-money-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ytcal-border-subtle);
+}
+
+.ytcal-ca-money-line1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.ytcal-ca-money-big {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ytcal-text);
+  letter-spacing: -0.25px;
+}
+
+.ytcal-ca-money-unit {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ytcal-text-muted);
+}
+
+.ytcal-ca-money-mo {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ytcal-text-secondary);
+}
+
+.ytcal-ca-money-line2 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 12px;
+  color: var(--ytcal-text-muted);
+}
+
+.ytcal-ca-money-line2 b {
+  font-weight: 600;
+  color: var(--ytcal-text);
+}
+
+/* ---- 12-month monthly revenue bar chart (clean Tableau / YouTube Studio style) ---- */
+.ytcal-ca-msection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ytcal-ca-qsection-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.ytcal-ca-mhead-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ytcal-ca-card-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ytcal-text);
+}
+
+.ytcal-ca-trend-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ytcal-border-subtle);
+  background: var(--ytcal-surface);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ytcal-text-secondary);
+}
+
+.ytcal-ca-trend-badge.is-rising {
+  color: var(--ytcal-positive);
+}
+
+.ytcal-ca-trend-badge.is-falling {
+  color: var(--ytcal-negative);
+}
+
+.ytcal-ca-trend-badge.is-mixed,
+.ytcal-ca-trend-badge.is-insufficient {
+  color: var(--ytcal-text-muted);
+}
+
+.ytcal-ca-qnote {
+  font-size: 11.5px;
+  color: var(--ytcal-text-muted);
+}
+
+.ytcal-ca-chart-scroll {
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.ytcal-ca-chart-grid {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-rows: auto 156px auto;
+  min-width: 720px;
+  box-sizing: border-box;
+  padding: 6px 14px 4px 0;
+}
+
+.ytcal-ca-yunit {
+  grid-column: 1;
+  grid-row: 1;
+  text-align: right;
+  padding-right: 10px;
+  padding-bottom: 18px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ytcal-text-muted);
+  white-space: nowrap;
+}
+
+.ytcal-ca-top-spacer {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.ytcal-ca-yaxis {
+  grid-column: 1;
+  grid-row: 2;
+  position: relative;
+  height: 100%;
+  border-right: 1px solid var(--ytcal-axis);
+}
+
+.ytcal-ca-ytick {
+  position: absolute;
+  right: 8px;
+  transform: translateY(50%);
+  font-size: 10.5px;
+  line-height: 1;
+  color: var(--ytcal-text-muted);
+  white-space: nowrap;
+}
+
+.ytcal-ca-plot {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  height: 100%;
+}
+
+.ytcal-ca-gridlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ytcal-ca-gridline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--ytcal-grid);
+}
+
+.ytcal-ca-gridline.is-zero {
+  background: var(--ytcal-axis);
+}
+
+.ytcal-ca-bars {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  height: 100%;
+}
+
+.ytcal-ca-col {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  cursor: default;
+  outline: none;
+  transition: background 0.12s ease;
+}
+
+.ytcal-ca-col:hover,
+.ytcal-ca-col:focus-visible {
+  background: var(--ytcal-col-hover);
+}
+
+.ytcal-ca-col:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--ytcal-chart-bar);
+}
+
+.ytcal-ca-col.is-year-start {
+  border-left: 1px dashed var(--ytcal-border);
+}
+
+.ytcal-ca-bar {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 66%;
+  max-width: 54px;
+  min-width: 14px;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--ytcal-chart-bar);
+  transition: background 0.12s ease;
+}
+
+.ytcal-ca-col:hover .ytcal-ca-bar,
+.ytcal-ca-col:focus-visible .ytcal-ca-bar {
+  background: var(--ytcal-chart-bar-hover);
+}
+
+.ytcal-ca-bar-val {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--ytcal-text-secondary);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ytcal-ca-col:hover .ytcal-ca-bar-val,
+.ytcal-ca-col:focus-visible .ytcal-ca-bar-val {
+  color: var(--ytcal-text);
+}
+
+.ytcal-ca-xcorner {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+.ytcal-ca-xaxis {
+  grid-column: 2;
+  grid-row: 3;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+
+.ytcal-ca-xcol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-top: 6px;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.ytcal-ca-xcol.is-year-start {
+  border-left: 1px dashed var(--ytcal-border);
+}
+
+.ytcal-ca-xmonth {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ytcal-text);
+  line-height: 1.2;
+}
+
+.ytcal-ca-xyear {
+  font-size: 10px;
+  color: var(--ytcal-text-muted);
+  line-height: 1.2;
+  min-height: 12px;
+}
+
+.ytcal-ca-chart-empty {
+  padding: 20px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--ytcal-border);
+  text-align: center;
+  font-size: 12px;
+  color: var(--ytcal-text-muted);
+}
+
+.ytcal-ca-foot {
+  font-size: 11px;
+  color: var(--ytcal-text-muted);
+  line-height: 1.4;
+}
+
+/* Accessibility: preserve boundaries, bars, and indicators in Windows High Contrast. */
+@media (forced-colors: active) {
+  .ytcal-badge,
+  .ytcal-filter-chip,
+  .ytcal-watch-stats,
+  .ytcal-ca-inner,
+  .ytcal-ca-btn-subtle {
+    border: 1px solid CanvasText;
+  }
+  .ytcal-ca-bar,
+  .ytcal-bar-fill,
+  .ytcal-ca-progress-fill {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
 }

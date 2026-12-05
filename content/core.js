@@ -73,7 +73,11 @@
     if ((m = s.match(/(\d+)\s*(tyg|tygo|week)/))) return +m[1] * 24 * 7;
     if ((m = s.match(/(\d+)\s*(miesi|mies|month)/))) return +m[1] * 24 * 30;
     if ((m = s.match(/(\d+)\s*(rok|lat|year)/))) return +m[1] * 24 * 365;
-    if (/wczoraj|yesterday/.test(s)) return 24;
+    if (/\brok\s+temu\b/.test(s)) return 24 * 365;
+    if (/\bmiesi[aą]c\s+temu\b/.test(s)) return 24 * 30;
+    if (/\btydzie[nń]\s+temu\b/.test(s)) return 24 * 7;
+    if (/\bdzie[nń]\s+temu\b|wczoraj|yesterday/.test(s)) return 24;
+    if (/\bgodzin[eę]\s+temu\b/.test(s)) return 1;
     return null;
   }
 
@@ -791,7 +795,7 @@
       "Pets & Animals": 0.5,
       "Nonprofits & Activism": 0.5,
       "Short Movies": 0.6,
-      Shorts: 0.15,
+      Shorts: 0.03,
     }),
     // How long viewers actually watch a foreign video is unknown, so AVD is a RANGE: a
     // casual scenario (low) and an engaged scenario (high). Both decay with length (the
@@ -1222,6 +1226,553 @@
     return `${m}:${String(sec).padStart(2, "0")}`;
   }
 
+  // ---- Channel 12-month audit: Innertube /browse parser & quarterly analytics ----
+
+  function ytText(node) {
+    if (!node) return "";
+    if (typeof node === "string") return node;
+    if (typeof node.content === "string") return node.content;
+    if (typeof node.simpleText === "string") return node.simpleText;
+    if (Array.isArray(node.runs)) return node.runs.map((r) => r.text || "").join("");
+    return "";
+  }
+
+  function extractLockupDuration(lvm) {
+    const overlays =
+      lvm &&
+      lvm.contentImage &&
+      lvm.contentImage.thumbnailViewModel &&
+      Array.isArray(lvm.contentImage.thumbnailViewModel.overlays)
+        ? lvm.contentImage.thumbnailViewModel.overlays
+        : [];
+    for (const ov of overlays) {
+      const badges =
+        ov &&
+        ov.thumbnailBottomOverlayViewModel &&
+        Array.isArray(ov.thumbnailBottomOverlayViewModel.badges)
+          ? ov.thumbnailBottomOverlayViewModel.badges
+          : [];
+      for (const b of badges) {
+        const vm = b && b.thumbnailBadgeViewModel;
+        if (!vm) continue;
+        const sec =
+          parseDurationSec(vm.text) ||
+          parseDurationSec(vm.rendererContext && vm.rendererContext.accessibilityContext && vm.rendererContext.accessibilityContext.label);
+        if (sec != null) return sec;
+      }
+      if (ov && ov.thumbnailOverlayTimeStatusRenderer) {
+        const sec = parseDurationSec(ytText(ov.thumbnailOverlayTimeStatusRenderer.text));
+        if (sec != null) return sec;
+      }
+    }
+    return null;
+  }
+
+  function parseBrowseItem(entry, kind) {
+    const content = entry && entry.richItemRenderer ? entry.richItemRenderer.content : entry;
+    if (!content || typeof content !== "object") return null;
+
+    // 1. 2026 lockupViewModel (Videos tab)
+    if (content.lockupViewModel) {
+      const lvm = content.lockupViewModel;
+      const id = lvm.contentId || null;
+      if (!id) return null;
+      const meta = lvm.metadata && lvm.metadata.lockupMetadataViewModel;
+      const title = ytText(meta && meta.title);
+      const rows =
+        meta &&
+        meta.metadata &&
+        meta.metadata.contentMetadataViewModel &&
+        Array.isArray(meta.metadata.contentMetadataViewModel.metadataRows)
+          ? meta.metadata.contentMetadataViewModel.metadataRows
+          : [];
+      let views = null;
+      let ageHours = null;
+      let ageText = "";
+      for (const row of rows) {
+        const parts = Array.isArray(row && row.metadataParts) ? row.metadataParts : [];
+        for (const p of parts) {
+          const txt = ytText(p && p.text) || (p && p.accessibilityLabel) || "";
+          if (!txt) continue;
+          if (views == null) {
+            const v = extractViews(txt);
+            if (v != null) {
+              views = v;
+              continue;
+            }
+          }
+          if (ageHours == null) {
+            const h = parseAgeHours(txt);
+            if (h != null) {
+              ageHours = h;
+              ageText = txt;
+            }
+          }
+        }
+      }
+      return {
+        id,
+        title,
+        views: views != null ? views : 0,
+        durationSec: extractLockupDuration(lvm),
+        ageHours,
+        ageText,
+        isShort: kind === "short",
+      };
+    }
+
+    // 2. Legacy videoRenderer / gridVideoRenderer
+    const vr = content.videoRenderer || content.gridVideoRenderer;
+    if (vr && vr.videoId) {
+      const viewsTxt = ytText(vr.viewCountText) || ytText(vr.shortViewCountText);
+      const ageTxt = ytText(vr.publishedTimeText);
+      return {
+        id: vr.videoId,
+        title: ytText(vr.title),
+        views: extractViews(viewsTxt) || parseLocalizedNumber(viewsTxt) || 0,
+        durationSec: parseDurationSec(ytText(vr.lengthText)),
+        ageHours: parseAgeHours(ageTxt),
+        ageText: ageTxt,
+        isShort: kind === "short",
+      };
+    }
+
+    // 3. 2026 shortsLockupViewModel (Shorts tab)
+    if (content.shortsLockupViewModel) {
+      const sm = content.shortsLockupViewModel;
+      const id =
+        (sm.onTap &&
+          sm.onTap.innertubeCommand &&
+          sm.onTap.innertubeCommand.reelWatchEndpoint &&
+          sm.onTap.innertubeCommand.reelWatchEndpoint.videoId) ||
+        (typeof sm.entityId === "string" ? sm.entityId.replace(/^shorts-shelf-item-/, "") : null);
+      if (!id) return null;
+      const title = ytText(sm.overlayMetadata && sm.overlayMetadata.primaryText);
+      const secondary = ytText(sm.overlayMetadata && sm.overlayMetadata.secondaryText);
+      const views =
+        extractViews(secondary) ??
+        extractViews(sm.accessibilityText) ??
+        parseLocalizedNumber(secondary) ??
+        0;
+      return {
+        id,
+        title,
+        views,
+        durationSec: 45,
+        ageHours: null,
+        ageText: "",
+        isShort: true,
+      };
+    }
+
+    // 4. Legacy reelItemRenderer (Shorts tab)
+    if (content.reelItemRenderer && content.reelItemRenderer.videoId) {
+      const r = content.reelItemRenderer;
+      const viewsTxt = ytText(r.viewCountText);
+      return {
+        id: r.videoId,
+        title: ytText(r.headline),
+        views: extractViews(viewsTxt) || parseLocalizedNumber(viewsTxt) || 0,
+        durationSec: 45,
+        ageHours: null,
+        ageText: "",
+        isShort: true,
+      };
+    }
+
+    return null;
+  }
+
+  // Parses a YouTube /youtubei/v1/browse response (initial tab or continuation)
+  // into normalized video/short entries plus the next continuation token.
+  function parseBrowseItems(resp, kind = "video") {
+    const rawList = [];
+    const tabs =
+      resp &&
+      resp.contents &&
+      resp.contents.twoColumnBrowseResultsRenderer &&
+      Array.isArray(resp.contents.twoColumnBrowseResultsRenderer.tabs)
+        ? resp.contents.twoColumnBrowseResultsRenderer.tabs
+        : [];
+    const selTab = tabs.find((t) => t && t.tabRenderer && t.tabRenderer.selected);
+    const grid =
+      selTab &&
+      selTab.tabRenderer &&
+      selTab.tabRenderer.content &&
+      selTab.tabRenderer.content.richGridRenderer;
+    if (grid && Array.isArray(grid.contents)) rawList.push(...grid.contents);
+
+    const actions = Array.isArray(resp && resp.onResponseReceivedActions)
+      ? resp.onResponseReceivedActions
+      : [];
+    for (const act of actions) {
+      const contItems =
+        (act && act.appendContinuationItemsAction && act.appendContinuationItemsAction.continuationItems) ||
+        (act && act.reloadContinuationItemsCommand && act.reloadContinuationItemsCommand.continuationItems);
+      if (Array.isArray(contItems)) rawList.push(...contItems);
+    }
+
+    const items = [];
+    let continuation = null;
+    for (const entry of rawList) {
+      if (!entry || typeof entry !== "object") continue;
+      if (entry.continuationItemRenderer) {
+        const ep = entry.continuationItemRenderer.continuationEndpoint;
+        const tok =
+          (ep && ep.continuationCommand && ep.continuationCommand.token) ||
+          (ep &&
+            ep.commandExecutorCommand &&
+            Array.isArray(ep.commandExecutorCommand.commands) &&
+            ep.commandExecutorCommand.commands.find((c) => c && c.continuationCommand) &&
+            ep.commandExecutorCommand.commands.find((c) => c && c.continuationCommand).continuationCommand.token) ||
+          null;
+        if (tok) continuation = tok;
+        continue;
+      }
+      const parsed = parseBrowseItem(entry, kind);
+      if (parsed) items.push(parsed);
+    }
+    return { items, continuation };
+  }
+
+  const PL_MONTH_SHORT = ["Sty", "Lut", "Mar", "Kwi", "Maj", "Cze", "Lip", "Sie", "Wrz", "Paź", "Lis", "Gru"];
+
+  function quarterCalendarLabel(nowMs, qIndexFromOldest) {
+    // qIndexFromOldest: 0 = 9..12m ago, 1 = 6..9m ago, 2 = 3..6m ago, 3 = 0..3m ago
+    const monthsAgoEnd = (3 - qIndexFromOldest) * 3;
+    const monthsAgoStart = monthsAgoEnd + 2;
+    const dEnd = new Date(nowMs);
+    const dStart = new Date(nowMs);
+    dEnd.setMonth(dEnd.getMonth() - monthsAgoEnd);
+    dStart.setMonth(dStart.getMonth() - monthsAgoStart);
+    return `${PL_MONTH_SHORT[dStart.getMonth()]}–${PL_MONTH_SHORT[dEnd.getMonth()]}`;
+  }
+
+  function compactViewsPl(n) {
+    if (!Number.isFinite(n) || n <= 0) return "0";
+    if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(".", ",")} mln`;
+    if (n >= 1e3) return `${Math.round(n / 1e3)} tys.`;
+    return String(Math.round(n));
+  }
+
+  // Aggregates 12-month channel videos & shorts into annual revenue estimates,
+  // 4 rolling quarters (with best/worst tagging), popularity trend (wzrostowa /
+  // spadkowa / mieszana), and a concise Polish analytical summary.
+  function summarizeChannelAudit({
+    videos = [],
+    shorts = [],
+    category = null,
+    country = null,
+    nowMs = Date.now(),
+  } = {}) {
+    const HOURS_12M = 365 * 24;
+    const HOURS_7D = 7 * 24;
+    const HOURS_MONTH = 30 * 24;
+    const Q_RANGES = ["9–12 mies. temu", "6–9 mies. temu", "3–6 mies. temu", "ostatnie 3 mies."];
+
+    const months = [];
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(nowMs);
+      d.setDate(1);
+      d.setMonth(d.getMonth() - (11 - i));
+      months.push({
+        index: i,
+        label: PL_MONTH_SHORT[d.getMonth()],
+        year: d.getFullYear(),
+        videos: 0,
+        views: 0,
+        low: 0,
+        high: 0,
+        revenueMid: 0,
+        tag: null,
+      });
+    }
+
+    const quarters = [0, 1, 2, 3].map((i) => ({
+      index: i,
+      label: quarterCalendarLabel(nowMs, i),
+      rangeLabel: Q_RANGES[i],
+      videos: 0,
+      views: 0,
+      matureCount: 0,
+      matureViews: 0,
+      avgViews: 0,
+      low: 0,
+      high: 0,
+      revenueMid: 0,
+      sharePct: 0,
+      tag: null,
+    }));
+
+    let longViews = 0;
+    let longLow = 0;
+    let longHigh = 0;
+    let longWhLow = 0;
+    let longWhHigh = 0;
+    const durations = [];
+    const scoredVideos = [];
+
+    for (const v of videos) {
+      const views = Number(v.views) || 0;
+      const ageHours = Number.isFinite(v.ageHours) ? v.ageHours : null;
+      if (ageHours != null && ageHours >= HOURS_12M) continue;
+      const dur = Number.isFinite(v.durationSec) && v.durationSec > 0 ? v.durationSec : undefined;
+      if (dur) durations.push(dur);
+      const rev = views > 0 ? estimateRevenue({ views, durationSec: dur, category, country }) : null;
+      const rLow = rev ? rev.low : 0;
+      const rHigh = rev ? rev.high : 0;
+      longViews += views;
+      longLow += rLow;
+      longHigh += rHigh;
+      if (rev) {
+        longWhLow += rev.watchHoursLow;
+        longWhHigh += rev.watchHoursHigh;
+      }
+      scoredVideos.push({
+        id: v.id,
+        title: v.title || "",
+        views,
+        durationSec: dur || null,
+        ageHours,
+        revenueMid: rev ? rev.revenue : 0,
+      });
+
+      if (ageHours != null) {
+        const monthsAgo = clamp(Math.floor(ageHours / HOURS_MONTH), 0, 11);
+        const m = months[11 - monthsAgo];
+        m.videos += 1;
+        m.views += views;
+        m.low += rLow;
+        m.high += rHigh;
+
+        // Map [0, 3m) -> q=3, [3m, 6m) -> q=2, [6m, 9m) -> q=1, [9m, 12m) -> q=0
+        const qIdx = clamp(3 - Math.floor(monthsAgo / 3), 0, 3);
+        const q = quarters[qIdx];
+        q.videos += 1;
+        q.views += views;
+        q.low += rLow;
+        q.high += rHigh;
+        if (ageHours >= HOURS_7D) {
+          q.matureCount += 1;
+          q.matureViews += views;
+        }
+      }
+    }
+
+    let shortViews = 0;
+    let shortLow = 0;
+    let shortHigh = 0;
+    let shortCount = 0;
+    for (const s of shorts) {
+      const views = Number(s.views) || 0;
+      shortCount += 1;
+      shortViews += views;
+      if (views > 0) {
+        const rev = estimateRevenue({
+          views,
+          durationSec: 45,
+          category: "Shorts",
+          country,
+        });
+        if (rev) {
+          shortLow += rev.low;
+          shortHigh += rev.high;
+        }
+      }
+    }
+
+    durations.sort((a, b) => a - b);
+    const medianDurMin = durations.length ? durations[Math.floor(durations.length / 2)] / 60 : 0;
+
+    const longMid = Math.sqrt(Math.max(0, longLow * longHigh));
+    const shortMid = Math.sqrt(Math.max(0, shortLow * shortHigh));
+    const totalLow = longLow + shortLow;
+    const totalHigh = longHigh + shortHigh;
+    const totalMid = Math.sqrt(Math.max(0, totalLow * totalHigh));
+
+    const nonEmptyMonths = [];
+    for (const m of months) {
+      m.revenueMid = Math.sqrt(Math.max(0, m.low * m.high));
+      if (m.videos > 0) nonEmptyMonths.push(m);
+    }
+    let bestMonth = null;
+    let worstMonth = null;
+    if (nonEmptyMonths.length >= 2) {
+      const sortedM = [...nonEmptyMonths].sort((a, b) => b.views - a.views || b.videos - a.videos);
+      if (sortedM[0].views > sortedM[sortedM.length - 1].views) {
+        bestMonth = sortedM[0];
+        worstMonth = sortedM[sortedM.length - 1];
+        bestMonth.tag = "best";
+        worstMonth.tag = "worst";
+      }
+    }
+
+    const nonEmpty = [];
+    for (const q of quarters) {
+      q.revenueMid = Math.sqrt(Math.max(0, q.low * q.high));
+      q.avgViews = q.matureCount > 0 ? q.matureViews / q.matureCount : q.videos > 0 ? q.views / q.videos : 0;
+      q.sharePct = longViews > 0 ? (q.views / longViews) * 100 : 0;
+      if (q.videos > 0) nonEmpty.push(q);
+    }
+
+    let bestQuarter = null;
+    let worstQuarter = null;
+    if (nonEmpty.length >= 2) {
+      const sorted = [...nonEmpty].sort((a, b) => b.views - a.views || b.avgViews - a.avgViews);
+      if (sorted[0].views > sorted[sorted.length - 1].views) {
+        bestQuarter = sorted[0];
+        worstQuarter = sorted[sorted.length - 1];
+        bestQuarter.tag = "best";
+        worstQuarter.tag = "worst";
+      }
+    }
+
+    // Popularity trend classification (wzrostowa / spadkowa / mieszana)
+    const prevViews = quarters[0].views + quarters[1].views;
+    const recentViews = quarters[2].views + quarters[3].views;
+    const prevMatureCnt = quarters[0].matureCount + quarters[1].matureCount;
+    const prevMatureViews = quarters[0].matureViews + quarters[1].matureViews;
+    const recentMatureCnt = quarters[2].matureCount + quarters[3].matureCount;
+    const recentMatureViews = quarters[2].matureViews + quarters[3].matureViews;
+    const prevAvg = prevMatureCnt > 0 ? prevMatureViews / prevMatureCnt : 0;
+    const recentAvg = recentMatureCnt > 0 ? recentMatureViews / recentMatureCnt : 0;
+
+    const halfChangePct = prevViews > 0 ? (recentViews - prevViews) / prevViews : null;
+    const avgChangePct = prevAvg > 0 && recentAvg > 0 ? (recentAvg - prevAvg) / prevAvg : null;
+
+    // Normalized linear slope across the 4 quarters (x = [-1.5, -0.5, +0.5, +1.5], sum(x^2) = 5)
+    const meanQ = (quarters[0].views + quarters[1].views + quarters[2].views + quarters[3].views) / 4;
+    const slope =
+      meanQ > 0
+        ? (-1.5 * quarters[0].views - 0.5 * quarters[1].views + 0.5 * quarters[2].views + 1.5 * quarters[3].views) /
+          (5 * meanQ)
+        : 0;
+
+    let status = "mixed";
+    let verdictLabel = "Mieszana";
+    if (scoredVideos.length < 4 || nonEmpty.length < 2) {
+      status = "insufficient";
+      verdictLabel = "Za mało danych";
+    } else if (
+      halfChangePct != null &&
+      halfChangePct >= 0.18 &&
+      slope >= 0.08 &&
+      quarters[3].views >= quarters[2].views * 0.65
+    ) {
+      status = "rising";
+      verdictLabel = "Wzrostowa";
+    } else if (
+      halfChangePct != null &&
+      halfChangePct <= -0.18 &&
+      slope <= -0.08 &&
+      quarters[3].views <= quarters[2].views * 1.35
+    ) {
+      status = "falling";
+      verdictLabel = "Spadkowa";
+    } else if (prevViews === 0 && recentViews > 0 && quarters[3].videos > 0) {
+      status = "rising";
+      verdictLabel = "Wzrostowa";
+    } else if (recentViews === 0 && prevViews > 0) {
+      status = "falling";
+      verdictLabel = "Spadkowa";
+    }
+
+    // Concise Polish analytical summary
+    let summary = "";
+    if (status === "insufficient") {
+      summary = `Kanał opublikował tylko ${scoredVideos.length} długich filmów w ostatnich 12 mies. — za mało do wyznaczenia wiarygodnego trendu kwartalnego.`;
+    } else {
+      const parts = [];
+      if (halfChangePct != null) {
+        const pct = Math.abs(Math.round(halfChangePct * 100));
+        if (status === "rising") {
+          parts.push(`Ostatnie pół roku było o ${pct}% mocniejsze niż wcześniejsze`);
+        } else if (status === "falling") {
+          parts.push(`Ostatnie pół roku było o ${pct}% słabsze niż wcześniejsze`);
+        } else {
+          parts.push(
+            pct < 12
+              ? "Oglądalność w skali roku jest względnie stabilna z sezonowymi wahaniami"
+              : `Wyniki falują między kwartałami (${halfChangePct >= 0 ? "+" : "-"}${pct}% półrocze do półrocza)`
+          );
+        }
+        if (prevAvg > 0 && recentAvg > 0) {
+          parts[0] += ` (śr. ${compactViewsPl(recentAvg)} vs ${compactViewsPl(prevAvg)} wyśw./film).`;
+        } else {
+          parts[0] += ".";
+        }
+      } else if (status === "rising") {
+        parts.push("Kanał uruchomił lub wznowił regularne publikacje w ostatnim półroczu.");
+      } else if (status === "falling") {
+        parts.push("Brak nowych długich filmów w ostatnim półroczu.");
+      }
+      if (bestQuarter && worstQuarter) {
+        parts.push(
+          `Najlepszy kwartał: ${bestQuarter.label} (${compactViewsPl(bestQuarter.views)} wyśw., ${bestQuarter.videos} filmów); najsłabszy: ${worstQuarter.label} (${compactViewsPl(worstQuarter.views)} wyśw., ${worstQuarter.videos} filmów).`
+        );
+      }
+      summary = parts.join(" ");
+    }
+
+    const topVideos = [...scoredVideos]
+      .sort((a, b) => b.views - a.views)
+      .slice(0, 3)
+      .map((v) => ({
+        ...v,
+        sharePct: longViews > 0 ? (v.views / longViews) * 100 : 0,
+      }));
+
+    return {
+      long: {
+        count: scoredVideos.length,
+        views: longViews,
+        low: longLow,
+        high: longHigh,
+        revenue: longMid,
+        watchHoursLow: longWhLow,
+        watchHoursHigh: longWhHigh,
+        rpmLow: longViews > 0 ? longLow / (longViews / 1000) : 0,
+        rpmHigh: longViews > 0 ? longHigh / (longViews / 1000) : 0,
+        rpm: longViews > 0 ? longMid / (longViews / 1000) : 0,
+        medianDurMin,
+      },
+      shorts: {
+        count: shortCount,
+        views: shortViews,
+        low: shortLow,
+        high: shortHigh,
+        revenue: shortMid,
+        rpmLow: shortViews > 0 ? shortLow / (shortViews / 1000) : 0,
+        rpmHigh: shortViews > 0 ? shortHigh / (shortViews / 1000) : 0,
+        rpm: shortViews > 0 ? shortMid / (shortViews / 1000) : 0,
+      },
+      total: {
+        views: longViews + shortViews,
+        low: totalLow,
+        high: totalHigh,
+        revenue: totalMid,
+        monthlyLow: totalLow / 12,
+        monthlyHigh: totalHigh / 12,
+        monthlyRevenue: totalMid / 12,
+      },
+      months,
+      bestMonth,
+      worstMonth,
+      quarters,
+      bestQuarter,
+      worstQuarter,
+      trend: {
+        status,
+        verdictLabel,
+        halfChangePct,
+        avgChangePct,
+        slope,
+        summary,
+      },
+      topVideos,
+    };
+  }
+
   YTCAL.core = {
     TAG,
     log,
@@ -1258,6 +1809,8 @@
     estimateRevenue,
     pickOriginalAudioLang,
     detectVideoMarket,
+    parseBrowseItems,
+    summarizeChannelAudit,
     revenueConfig,
     canonicalCategory,
     REVENUE_DEFAULTS,

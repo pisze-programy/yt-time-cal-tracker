@@ -9,6 +9,15 @@ window.YTCAL_FEATURES = {
   watchStats: true,
   // Adds an estimated-earnings field (watch-time anchored) + SocialBlade link on the watch page.
   monetization: true,
+  // Adds an on-demand "Ile zarabia?" 12-month revenue & quarterly trend panel on channel pages.
+  channelAudit: true,
+  channelAuditConfig: {
+    delayMs: 500,          // polite delay between innertube requests (ms)
+    jitterMs: 150,         // random ± jitter (ms)
+    maxPagesPerTab: 25,    // safety cap per tab (~750 videos / ~1200 shorts)
+    sampleCount: 5,        // player probes for category, market & auto-dubbing detection
+    cacheTtlHours: 24,     // local cache TTL per channelId
+  },
   // Tracks watch time and syncs it to Google Calendar.
   timeTracker: true,
   // Hides the "Playables" ("Pokój gier") shelf on the home feed and its sidebar link.
@@ -64,7 +73,7 @@ window.YTCAL_FEATURES = {
       "People & Blogs": 0.85, "Film & Animation": 0.85, Comedy: 0.8, Entertainment: 0.8,
       Videoblogging: 0.75, Gaming: 0.7, Movies: 0.7, Trailers: 0.6, Shows: 0.6,
       Music: 0.5, "Pets & Animals": 0.5, "Nonprofits & Activism": 0.5,
-      "Short Movies": 0.6, Shorts: 0.15,
+      "Short Movies": 0.6, Shorts: 0.03,
     },
     retention: {                    // AVD is a range (we don't know how long viewers watch):
       low: { base: 0.35, exponent: -0.25 },   // casual / poorly retained

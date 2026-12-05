@@ -451,6 +451,204 @@ ok(
   `PL Travel 2026 real (~9262 PLN) inside estimated range (${Math.round(travelEst.low)}-${Math.round(travelEst.high)})`
 );
 
+// Shorts realistic Polish RPM (~0.22–0.40 PLN)
+const shortPl = c.estimateRevenue({ views: 1000000, durationSec: 45, category: "Shorts", country: "PL" });
+ok(
+  shortPl.rpm >= 0.2 && shortPl.rpm <= 0.45,
+  `PL Shorts RPM realistic (${shortPl.rpm.toFixed(2)} PLN, want 0.20-0.45)`
+);
+
+// parseAgeHours singular Polish forms without leading digit
+eq(c.parseAgeHours("rok temu"), 24 * 365, "parseAgeHours: rok temu");
+eq(c.parseAgeHours("miesiąc temu"), 24 * 30, "parseAgeHours: miesiąc temu");
+eq(c.parseAgeHours("tydzień temu"), 24 * 7, "parseAgeHours: tydzień temu");
+
+// Channel 12-month audit: parseBrowseItems (2026 lockupViewModel + shortsLockupViewModel + continuation)
+{
+  const browseResp = {
+    contents: {
+      twoColumnBrowseResultsRenderer: {
+        tabs: [
+          {
+            tabRenderer: {
+              selected: true,
+              content: {
+                richGridRenderer: {
+                  contents: [
+                    {
+                      richItemRenderer: {
+                        content: {
+                          lockupViewModel: {
+                            contentId: "vid12345678",
+                            contentImage: {
+                              thumbnailViewModel: {
+                                overlays: [
+                                  {
+                                    thumbnailBottomOverlayViewModel: {
+                                      badges: [{ thumbnailBadgeViewModel: { text: "40:10" } }],
+                                    },
+                                  },
+                                ],
+                              },
+                            },
+                            metadata: {
+                              lockupMetadataViewModel: {
+                                title: { content: "INDIE Odwiedziliśmy Munnar" },
+                                metadata: {
+                                  contentMetadataViewModel: {
+                                    metadataRows: [
+                                      {
+                                        metadataParts: [
+                                          { text: { content: "83 tys. wyświetleń" } },
+                                          { text: { content: "2 miesiące temu" } },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                    {
+                      continuationItemRenderer: {
+                        continuationEndpoint: { continuationCommand: { token: "CONT_TOK_1" } },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      },
+    },
+  };
+  const pv = c.parseBrowseItems(browseResp, "video");
+  eq(pv.items.length, 1, "parseBrowseItems: 1 lockupViewModel extracted");
+  eq(pv.items[0].id, "vid12345678", "parseBrowseItems: videoId");
+  eq(pv.items[0].views, 83000, "parseBrowseItems: views");
+  eq(pv.items[0].durationSec, 2410, "parseBrowseItems: duration 40:10");
+  eq(pv.items[0].ageHours, 60 * 24, "parseBrowseItems: age 2 months");
+  eq(pv.continuation, "CONT_TOK_1", "parseBrowseItems: continuation token");
+
+  const shortsContResp = {
+    onResponseReceivedActions: [
+      {
+        appendContinuationItemsAction: {
+          continuationItems: [
+            {
+              richItemRenderer: {
+                content: {
+                  shortsLockupViewModel: {
+                    onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: "shrt9876543" } } },
+                    overlayMetadata: {
+                      primaryText: { content: "Te skały wyglądają niesamowicie" },
+                      secondaryText: { content: "2,6 tys. wyświetleń" },
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const ps = c.parseBrowseItems(shortsContResp, "short");
+  eq(ps.items.length, 1, "parseBrowseItems: 1 shortsLockupViewModel extracted");
+  eq(ps.items[0].id, "shrt9876543", "parseBrowseItems: short videoId");
+  eq(ps.items[0].views, 2600, "parseBrowseItems: short views");
+  eq(ps.items[0].isShort, true, "parseBrowseItems: isShort flag");
+}
+
+// Channel 12-month audit: summarizeChannelAudit trends (rising / falling / mixed) & best/worst quarters
+{
+  const day = 24;
+  const makeV = (id, views, monthsAgo) => ({
+    id,
+    title: id,
+    views,
+    durationSec: 1800,
+    ageHours: monthsAgo * 30.4375 * day,
+  });
+
+  // Rising channel: Q1=100k, Q2=150k, Q3=250k, Q4=400k (+ old video at 13m must be ignored)
+  const rising = c.summarizeChannelAudit({
+    videos: [
+      makeV("old", 999999, 13),
+      makeV("q1a", 50000, 10.5), makeV("q1b", 50000, 9.8),
+      makeV("q2a", 75000, 7.5), makeV("q2b", 75000, 6.8),
+      makeV("q3a", 125000, 4.5), makeV("q3b", 125000, 3.8),
+      makeV("q4a", 200000, 1.5), makeV("q4b", 200000, 0.8),
+    ],
+    shorts: [{ id: "s1", views: 1000000 }],
+    category: "Travel & Events",
+    country: "PL",
+    nowMs: Date.UTC(2026, 11, 5),
+  });
+  eq(rising.long.count, 8, "summarizeChannelAudit: ignores >=12m video");
+  eq(rising.trend.status, "rising", "summarizeChannelAudit: rising trend detected");
+  eq(rising.bestQuarter.index, 3, "summarizeChannelAudit: newest quarter is best");
+  eq(rising.worstQuarter.index, 0, "summarizeChannelAudit: oldest quarter is worst");
+  ok(rising.shorts.revenue > 200 && rising.shorts.revenue < 450, "summarizeChannelAudit: 1M PL shorts revenue realistic");
+  ok(rising.total.low < rising.total.revenue && rising.total.revenue < rising.total.high, "summarizeChannelAudit: total range ordered");
+
+  // Falling channel: Q1=400k, Q2=300k, Q3=150k, Q4=100k
+  const falling = c.summarizeChannelAudit({
+    videos: [
+      makeV("q1a", 200000, 10.5), makeV("q1b", 200000, 9.5),
+      makeV("q2a", 150000, 7.5), makeV("q2b", 150000, 6.5),
+      makeV("q3a", 75000, 4.5), makeV("q3b", 75000, 3.5),
+      makeV("q4a", 50000, 1.5), makeV("q4b", 50000, 0.8),
+    ],
+    category: "Travel & Events",
+    country: "PL",
+    nowMs: Date.UTC(2026, 11, 5),
+  });
+  eq(falling.trend.status, "falling", "summarizeChannelAudit: falling trend detected");
+  eq(falling.bestQuarter.index, 0, "summarizeChannelAudit: Q1 best on falling channel");
+  eq(falling.worstQuarter.index, 3, "summarizeChannelAudit: Q4 worst on falling channel");
+
+  // Mixed / seasonal channel: Q1=300k, Q2=100k, Q3=350k, Q4=110k
+  const mixed = c.summarizeChannelAudit({
+    videos: [
+      makeV("q1a", 150000, 10.5), makeV("q1b", 150000, 9.5),
+      makeV("q2a", 50000, 7.5), makeV("q2b", 50000, 6.5),
+      makeV("q3a", 175000, 4.5), makeV("q3b", 175000, 3.5),
+      makeV("q4a", 55000, 1.5), makeV("q4b", 55000, 0.8),
+    ],
+    category: "Travel & Events",
+    country: "PL",
+    nowMs: Date.UTC(2026, 11, 5),
+  });
+  eq(mixed.trend.status, "mixed", "summarizeChannelAudit: oscillating quarters -> mixed");
+  eq(mixed.bestQuarter.index, 2, "summarizeChannelAudit: Q3 best on seasonal channel");
+  eq(mixed.worstQuarter.index, 1, "summarizeChannelAudit: Q2 worst on seasonal channel");
+
+  // 12-month buckets: exact 1-to-1 mapping for parseAgeHours labels (0..11 months ago)
+  const monthly = c.summarizeChannelAudit({
+    videos: [
+      { id: "m0", views: 50000, durationSec: 1200, ageHours: c.parseAgeHours("3 dni temu") },
+      { id: "m1", views: 90000, durationSec: 1200, ageHours: c.parseAgeHours("1 miesiąc temu") },
+      { id: "m2", views: 200000, durationSec: 1200, ageHours: c.parseAgeHours("2 miesiące temu") },
+      { id: "m11", views: 30000, durationSec: 1200, ageHours: c.parseAgeHours("11 miesięcy temu") },
+    ],
+    category: "Travel & Events",
+    country: "PL",
+    nowMs: Date.UTC(2026, 11, 5),
+  });
+  eq(monthly.months.length, 12, "summarizeChannelAudit: returns 12 monthly buckets");
+  eq(monthly.months[11].views, 50000, "months[11] = current month (3 dni temu)");
+  eq(monthly.months[10].views, 90000, "months[10] = 1 miesiąc temu (no collision with current month)");
+  eq(monthly.months[9].views, 200000, "months[9] = 2 miesiące temu");
+  eq(monthly.months[0].views, 30000, "months[0] = 11 miesięcy temu");
+  eq(monthly.bestMonth.index, 9, "bestMonth tagged at index 9");
+  eq(monthly.worstMonth.index, 0, "worstMonth tagged at index 0");
+}
+
 // --- verdict filter chips + tile scanner DOM-recycling & re-injection ---
 eval(fs.readFileSync(path.join(__dirname, "..", "content", "tile-scanner.js"), "utf8"));
 eval(fs.readFileSync(path.join(__dirname, "..", "content", "features", "quality-filter.js"), "utf8"));
@@ -1039,5 +1237,367 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
   ok(!youTile.classList.contains("ytcal-low-quality"), "watched: skips blur on /feed/you");
 }
 
-console.log(`\n${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+{
+  // 6. ChannelAuditFeature: monthly revenue bar chart scale, PLN formatting, and DOM rendering.
+  const vm = require("vm");
+
+  const makeEl = (tag) => {
+    const attrs = {};
+    const listeners = {};
+    const children = [];
+    const classes = new Set();
+    const syncClass = (v) => {
+      classes.clear();
+      String(v || "")
+        .split(/\s+/)
+        .filter(Boolean)
+        .forEach((cls) => classes.add(cls));
+    };
+    const node = {
+      tagName: String(tag).toUpperCase(),
+      parentNode: null,
+      children,
+      get className() {
+        return Array.from(classes).join(" ");
+      },
+      set className(v) {
+        syncClass(v);
+      },
+      classList: {
+        add(k) { classes.add(k); },
+        remove(k) { classes.delete(k); },
+        contains(k) { return classes.has(k); },
+        toggle(k, force) {
+          if (force === undefined) {
+            if (classes.has(k)) classes.delete(k);
+            else classes.add(k);
+          } else if (force) classes.add(k);
+          else classes.delete(k);
+        },
+      },
+      get isConnected() {
+        return this.parentNode != null;
+      },
+      get nextSibling() {
+        if (!this.parentNode) return null;
+        const i = this.parentNode.children.indexOf(this);
+        return i >= 0 ? this.parentNode.children[i + 1] || null : null;
+      },
+      get previousElementSibling() {
+        if (!this.parentNode) return null;
+        const i = this.parentNode.children.indexOf(this);
+        return i > 0 ? this.parentNode.children[i - 1] || null : null;
+      },
+      textContent: "",
+      setAttribute(k, v) {
+        attrs[k] = String(v);
+        if (k === "class") syncClass(v);
+      },
+      getAttribute(k) {
+        return k in attrs ? attrs[k] : null;
+      },
+      hasAttribute(k) {
+        return k in attrs;
+      },
+      appendChild(ch) {
+        if (ch && typeof ch === "object") ch.parentNode = this;
+        children.push(ch);
+        return ch;
+      },
+      insertBefore(ch, ref) {
+        if (ch && typeof ch === "object") ch.parentNode = this;
+        const idx = ref ? children.indexOf(ref) : -1;
+        if (idx >= 0) children.splice(idx, 0, ch);
+        else children.push(ch);
+        return ch;
+      },
+      replaceChildren(...next) {
+        children.length = 0;
+        for (const ch of next) this.appendChild(ch);
+      },
+      remove() {
+        if (!this.parentNode) return;
+        const i = this.parentNode.children.indexOf(this);
+        if (i >= 0) this.parentNode.children.splice(i, 1);
+        this.parentNode = null;
+      },
+      addEventListener(ev, fn) {
+        (listeners[ev] = listeners[ev] || []).push(fn);
+      },
+      click() {
+        (listeners.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {} }));
+      },
+      closest() {
+        return null;
+      },
+      querySelector(sel) {
+        return this.querySelectorAll(sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const match = (n) => {
+          if (!n || typeof n !== "object" || !n.tagName) return false;
+          if (sel.startsWith(".")) {
+            const parts = sel.slice(1).split(".");
+            return parts.every((p) => n.classList && n.classList.contains(p));
+          }
+          return n.tagName.toLowerCase() === sel.toLowerCase();
+        };
+        const walk = (n) => {
+          for (const ch of n.children || []) {
+            if (match(ch)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(this);
+        return out;
+      },
+    };
+    return node;
+  };
+
+  const getText = (n) => {
+    if (!n) return "";
+    if (typeof n === "string") return n;
+    if (n.nodeType === 3) return n.textContent || "";
+    return (n.textContent || "") + (n.children || []).map(getText).join("");
+  };
+
+  const makeChannelSandbox = (cachedPayload) => {
+    const browse = makeEl("ytd-browse");
+    browse.setAttribute("page-subtype", "channels");
+    browse.offsetParent = {};
+    const header = makeEl("yt-page-header-renderer");
+    const actionsHost = makeEl("yt-flexible-actions-view-model");
+    header.appendChild(actionsHost);
+    browse.appendChild(header);
+
+    const store = cachedPayload ? { ytcal_channel_audit_v2: { UCtest123: cachedPayload } } : {};
+    const caCtx = vm.createContext({
+      Date,
+      Math,
+      Number,
+      String,
+      Array,
+      Object,
+      Map,
+      Set,
+      Promise,
+      AbortController,
+      DOMException,
+      URL,
+      URLSearchParams,
+      console: { log() {}, warn() {}, error() {} },
+      location: { pathname: "/channel/UCtest123", origin: "https://www.youtube.com" },
+      chrome: {
+        storage: {
+          local: {
+            get(_key, cb) { cb(store); },
+            set(next, cb) { Object.assign(store, next); if (cb) cb(); },
+          },
+        },
+      },
+      document: {
+        documentElement: { lang: "pl" },
+        createElement: (tag) => makeEl(tag),
+        createElementNS: (_ns, tag) => makeEl(tag),
+        createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
+        querySelector: (sel) => browse.querySelector(sel),
+        querySelectorAll: (sel) => (sel.includes("ytd-browse") ? [browse] : browse.querySelectorAll(sel)),
+      },
+      YTCAL_FEATURES: { channelAudit: true },
+      YTCAL: { core: Object.assign({}, c, { getRendererData: () => null }) },
+    });
+    caCtx.window = caCtx;
+    vm.runInContext(
+      fs.readFileSync(path.join(__dirname, "..", "content", "features", "channel-audit.js"), "utf8"),
+      caCtx
+    );
+    return { caCtx, browse, actionsHost };
+  };
+
+  // Pure helper tests
+  const { caCtx: utilCtx } = makeChannelSandbox(null);
+  const u = utilCtx.YTCAL.channelAuditUtils;
+
+  eq(u.computeNiceScale(0).max, 0, "computeNiceScale(0) -> max 0");
+  eq(u.computeNiceScale(-10).max, 0, "computeNiceScale(-10) -> max 0");
+  eq(u.computeNiceScale(NaN).max, 0, "computeNiceScale(NaN) -> max 0");
+  for (const v of [0.5, 3, 10, 420, 900, 1100, 1200, 4800, 8700, 14320, 82000, 1100000, 1500000]) {
+    const sc = u.computeNiceScale(v);
+    ok(sc.max >= v && sc.max > 0, `computeNiceScale(${v}): max ${sc.max} >= ${v}`);
+    ok(sc.ticks.length >= 3 && sc.ticks.length <= 7, `computeNiceScale(${v}): clean tick count (${sc.ticks.length})`);
+    eq(sc.ticks[0], 0, `computeNiceScale(${v}): starts at 0`);
+    eq(sc.ticks[sc.ticks.length - 1], sc.max, `computeNiceScale(${v}): ends at max`);
+    // Every formatted axis label must parse back to the exact gridline value (no rounded lies like 2.5 -> 3 or 1250 -> 1,3 tys.)
+    const parseAxis = (lbl) => {
+      if (lbl.endsWith(" mln")) return parseFloat(lbl.replace(" mln", "").replace(",", ".")) * 1e6;
+      if (lbl.endsWith(" tys.")) return parseFloat(lbl.replace(" tys.", "").replace(",", ".")) * 1e3;
+      return parseFloat(lbl);
+    };
+    ok(
+      sc.ticks.every((tv) => Math.abs(parseAxis(u.formatPlnAxis(tv)) - tv) < 1e-6),
+      `computeNiceScale(${v}): every Y-axis label matches exact gridline value (${sc.ticks.map(u.formatPlnAxis).join(", ")})`
+    );
+  }
+  eq(u.computeNiceScale(10).ticks.map(u.formatPlnAxis).join(","), "0,2,4,6,8,10", "computeNiceScale(10): exact integer ticks");
+  eq(u.computeNiceScale(1100).ticks.map(u.formatPlnAxis).join(","), "0,500,1 tys.,1,5 tys.", "computeNiceScale(1100): exact tys. ticks");
+  eq(u.computeNiceScale(1100000).ticks.map(u.formatPlnAxis).join(","), "0,500 tys.,1 mln,1,5 mln", "computeNiceScale(1100000): exact mln ticks");
+
+  eq(u.formatPlnCompact(999600), "1,00 mln", "formatPlnCompact(999600) -> 1,00 mln (not 1000 tys.)");
+  eq(u.formatViewsCompact(999600), "1,0 mln", "formatViewsCompact(999600) -> 1,0 mln (not 1000 tys.)");
+  eq(u.formatViewsCompact(6e9), "6,0 mld", "formatViewsCompact(6e9) -> 6,0 mld");
+
+  eq(u.formatPlnShort(0), "", "formatPlnShort(0) -> empty");
+  eq(u.formatPlnShort(0.3), "<1 zł", "formatPlnShort(0.3) -> <1 zł");
+  eq(u.formatPlnShort(85), "85 zł", "formatPlnShort(85) -> 85 zł");
+  eq(u.formatPlnShort(999), "999 zł", "formatPlnShort(999) -> 999 zł");
+  eq(u.formatPlnShort(1000), "1k zł", "formatPlnShort(1000) -> 1k zł");
+  eq(u.formatPlnShort(4250), "4,3k zł", "formatPlnShort(4250) -> 4,3k zł");
+  eq(u.formatPlnShort(9999), "10k zł", "formatPlnShort(9999) -> 10k zł");
+  eq(u.formatPlnShort(12400), "12k zł", "formatPlnShort(12400) -> 12k zł");
+  eq(u.formatPlnShort(999999), "1M zł", "formatPlnShort(999999) -> 1M zł");
+  eq(u.formatPlnShort(1450000), "1,5M zł", "formatPlnShort(1450000) -> 1,5M zł");
+
+  eq(u.formatPlnAxis(0), "0", "formatPlnAxis(0) -> 0");
+  eq(u.formatPlnAxis(500), "500", "formatPlnAxis(500) -> 500");
+  eq(u.formatPlnAxis(2500), "2,5 tys.", "formatPlnAxis(2500) -> 2,5 tys.");
+  eq(u.formatPlnAxis(10000), "10 tys.", "formatPlnAxis(10000) -> 10 tys.");
+  eq(u.formatPlnAxis(1500000), "1,5 mln", "formatPlnAxis(1500000) -> 1,5 mln");
+
+  eq(u.formatFilmCount(0), "0 filmów", "formatFilmCount(0)");
+  eq(u.formatFilmCount(1), "1 film", "formatFilmCount(1)");
+  eq(u.formatFilmCount(2), "2 filmy", "formatFilmCount(2)");
+  eq(u.formatFilmCount(5), "5 filmów", "formatFilmCount(5)");
+  eq(u.formatFilmCount(12), "12 filmów", "formatFilmCount(12)");
+  eq(u.formatFilmCount(22), "22 filmy", "formatFilmCount(22)");
+
+  // DOM render test: 12-month revenue chart spanning 2025 -> 2026
+  const summary = c.summarizeChannelAudit({
+    videos: [
+      { id: "v0", views: 40000, durationSec: 900, ageHours: c.parseAgeHours("11 miesięcy temu") },
+      { id: "v1", views: 180000, durationSec: 900, ageHours: c.parseAgeHours("5 miesięcy temu") },
+      { id: "v2", views: 95000, durationSec: 900, ageHours: c.parseAgeHours("1 miesiąc temu") },
+      { id: "v3", views: 120000, durationSec: 900, ageHours: c.parseAgeHours("5 dni temu") },
+    ],
+    shorts: [],
+    category: "Science & Technology",
+    country: "PL",
+    nowMs: Date.UTC(2026, 2, 15), // March 2026 -> months span Apr 2025 .. Mar 2026
+  });
+  const cachedPayload = {
+    channelId: "UCtest123",
+    channelTitle: "Test Channel",
+    savedAt: Date.now(),
+    category: "Science & Technology",
+    country: "PL",
+    cpmPln: 18,
+    nicheFactor: 1.35,
+    hasAutoDubbing: false,
+    hasMemberships: false,
+    truncatedVideos: false,
+    truncatedShorts: false,
+    partialWarning: null,
+    summary,
+  };
+
+  const { caCtx, browse, actionsHost } = makeChannelSandbox(cachedPayload);
+  const feat = new caCtx.YTCAL.ChannelAuditFeature();
+  feat.start();
+  const btn = actionsHost.querySelector(".ytcal-earn-btn");
+  ok(Boolean(btn), "channel-audit: mounts green Ile zarabia? button");
+  ok(Boolean(btn.querySelector("svg")), "channel-audit: button includes coin svg");
+  eq(getText(btn), "Ile zarabia?", "channel-audit: button label preserved");
+
+  // Trigger click -> loads from cache and renders chart asynchronously on microtask
+  const flush = () => new Promise((r) => setImmediate(r));
+  (async () => {
+    btn.click();
+    await flush();
+    const panel = browse.querySelector(".ytcal-channel-audit");
+    ok(panel && panel.classList.contains("open"), "channel-audit: panel opens on click");
+    eq(panel.getAttribute("aria-hidden"), "false", "channel-audit: aria-hidden=false when open");
+    // Repeated onNavigate on same tabbed channel must not detach/re-insert panel
+    const tabbed = makeEl("ytd-tabbed-page-header");
+    const hdr = browse.querySelector("yt-page-header-renderer");
+    hdr.closest = (sel) => (sel === "ytd-tabbed-page-header" ? tabbed : null);
+    let reinserts = 0;
+    const origInsert = browse.insertBefore;
+    browse.insertBefore = function (a, b) {
+      reinserts += 1;
+      return origInsert.call(this, a, b);
+    };
+    feat.onNavigate();
+    feat.onNavigate();
+    eq(reinserts, 0, "channel-audit: onNavigate inside ytd-tabbed-page-header does not re-insert panel");
+    // Clicking again closes panel and restores aria-hidden=true
+    btn.click();
+    eq(panel.classList.contains("open"), false, "channel-audit: panel closes on second click");
+    eq(panel.getAttribute("aria-hidden"), "true", "channel-audit: aria-hidden=true when closed");
+    btn.click();
+    const chart = panel.querySelector(".ytcal-ca-chart-grid");
+    ok(Boolean(chart), "channel-audit: renders clean grid bar chart");
+    eq(getText(chart.querySelector(".ytcal-ca-yunit")), "zł / mies.", "chart: Y-axis unit is zł / mies.");
+    const cols = chart.querySelectorAll(".ytcal-ca-col");
+    eq(cols.length, 12, "chart: renders 12 monthly columns");
+    const bars = chart.querySelectorAll(".ytcal-ca-bar");
+    eq(bars.length, 4, "chart: renders bars only for non-zero revenue months (4 of 12)");
+    const valLabels = chart.querySelectorAll(".ytcal-ca-bar-val");
+    eq(valLabels.length, 4, "chart: renders direct PLN value labels for non-zero months");
+    ok(valLabels.every((el) => getText(el).includes("zł")), "chart: every bar label explicitly displays zł");
+    ok(
+      cols.every((el) => !el.classList.contains("is-best") && !el.classList.contains("is-worst")),
+      "chart: no rainbow best/worst bar classes"
+    );
+    const xCols = chart.querySelectorAll(".ytcal-ca-xcol");
+    eq(xCols.length, 12, "chart: renders 12 X-axis month cells");
+    const yearSplitCols = chart.querySelectorAll(".ytcal-ca-xcol.is-year-start");
+    eq(yearSplitCols.length, 1, "chart: marks exact year transition boundary (2025 -> 2026)");
+    const zeroLines = chart.querySelectorAll(".ytcal-ca-gridline.is-zero");
+    eq(zeroLines.length, 1, "chart: renders baseline gridline at 0");
+    // Verify bar heights match revenueMid / scale.max (and no NaN)
+    const maxRev = Math.max(...summary.months.map((m) => m.revenueMid));
+    const sc = u.computeNiceScale(maxRev);
+    const expectedTopPct = ((maxRev / sc.max) * 100).toFixed(2);
+    ok(
+      bars.some((b) => b.getAttribute("style") === `height:${expectedTopPct}%`),
+      `chart: tallest bar height matches revenueMid/scale.max (${expectedTopPct}%)`
+    );
+
+    // Legacy cached entry missing revenueMid falls back to sqrt(low*high)
+    const legacySummary = JSON.parse(JSON.stringify(summary));
+    for (const m of legacySummary.months) delete m.revenueMid;
+    const { caCtx: legCtx, browse: legBrowse, actionsHost: legHost } = makeChannelSandbox({
+      ...cachedPayload,
+      summary: legacySummary,
+    });
+    const legFeat = new legCtx.YTCAL.ChannelAuditFeature();
+    legFeat.start();
+    legHost.querySelector(".ytcal-earn-btn").click();
+    await flush();
+    const legPanel = legBrowse.querySelector(".ytcal-channel-audit");
+    eq(legPanel.querySelectorAll(".ytcal-ca-bar").length, 4, "chart: legacy cache without revenueMid still renders 4 bars");
+
+    // Empty / Shorts-only channel renders empty state cleanly
+    const emptySummary = c.summarizeChannelAudit({
+      videos: [],
+      shorts: [{ id: "s1", views: 50000 }],
+      country: "PL",
+      nowMs: Date.UTC(2026, 2, 15),
+    });
+    const { caCtx: emptyCtx, browse: emptyBrowse, actionsHost: emptyHost } = makeChannelSandbox({
+      ...cachedPayload,
+      summary: emptySummary,
+    });
+    const emptyFeat = new emptyCtx.YTCAL.ChannelAuditFeature();
+    emptyFeat.start();
+    emptyHost.querySelector(".ytcal-earn-btn").click();
+    await flush();
+    const emptyPanel = emptyBrowse.querySelector(".ytcal-channel-audit");
+    ok(Boolean(emptyPanel.querySelector(".ytcal-ca-chart-empty")), "chart: Shorts-only channel renders clean empty state");
+    eq(emptyPanel.querySelectorAll(".ytcal-ca-bar").length, 0, "chart: zero bars when no long-form revenue");
+
+    console.log(`\n${pass} passed, ${fail} failed`);
+    process.exit(fail ? 1 : 0);
+  })();
+}
