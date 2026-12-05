@@ -410,11 +410,16 @@
     #revenue(d) {
       const F = window.YTCAL_FEATURES || {};
       if (F.monetization === false) return null;
+      const likeRate =
+        Number.isFinite(d.likes) && Number.isFinite(d.views) && d.views > 0 && d.likes > 0
+          ? d.likes / d.views
+          : null;
       return YTCAL.core.estimateRevenue({
         views: d.views,
         durationSec: d.durationSec,
         category: d.category,
         country: d.country,
+        likeRate,
       });
     }
 

@@ -57,8 +57,8 @@ window.YTCAL_FEATURES = {
     creatorShare: 0.55,             // creator's share of ad revenue
     adFill: 0.45,                   // share of views with at least one ad (40-60%)
     midRollGapMin: 8,               // mid-rolls only exist for videos >= 8 minutes
-    bandLow: 0.75,                  // residual CPM/fill uncertainty on top of each watch-time scenario
-    bandHigh: 1.35,
+    bandLow: 0.78,                  // residual CPM/fill uncertainty (combined in quadrature with AVD)
+    bandHigh: 1.28,
     rpmScale: 1.0,                  // multiply the prior RPM (calibration; ~1.5 for high-retention PL news)
     rpmOverride: null,              // absolute RPM in PLN that pins the estimate (own-channel calibration)
     cpmPlnByCountry: {              // advertiser CPM (PLN) by video market; _default is the fallback
@@ -75,9 +75,9 @@ window.YTCAL_FEATURES = {
       Music: 0.5, "Pets & Animals": 0.5, "Nonprofits & Activism": 0.5,
       "Short Movies": 0.6, Shorts: 0.03,
     },
-    retention: {                    // AVD is a range (we don't know how long viewers watch):
-      low: { base: 0.35, exponent: -0.25 },   // casual / poorly retained
-      high: { base: 0.75, exponent: -0.18 },  // engaged audience; both decay with length
+    retention: {                    // empirical AVD curve (AIR / OverseerOS benchmarks):
+      low: { base: 0.48, exponent: -0.22 },   // lower typical retention
+      high: { base: 0.74, exponent: -0.18 },  // engaged audience; both decay with length
       min: 0.05, max: 0.85, floorSec: 20,
     },
     retentionByNiche: {             // per-category multiplier on the retention curve

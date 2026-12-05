@@ -6,7 +6,7 @@
 
   const YTCAL = (window.YTCAL = window.YTCAL || {});
   const ORIGIN = "https://www.youtube.com";
-  const CACHE_KEY = "ytcal_channel_audit_v4";
+  const CACHE_KEY = "ytcal_channel_audit_v5";
   const MAX_CACHE_ENTRIES = 30;
   const VIDEOS_PARAMS = "EgZ2aWRlb3PyBgQKAjoA";
   const SHORTS_PARAMS = "EgZzaG9ydHPyBgUKA5oBAA==";
@@ -929,6 +929,7 @@
 
         const categories = [];
         const countries = [];
+        const likeRates = [];
         let hasAutoDubbing = false;
 
         for (let i = 0; i < sampleIds.length; i++) {
@@ -949,6 +950,11 @@
           const mf = (pr && pr.microformat && pr.microformat.playerMicroformatRenderer) || {};
           const vd = (pr && pr.videoDetails) || {};
           if (mf.category) categories.push(core.canonicalCategory(mf.category));
+          const sampleLikes = Number(mf.likeCount);
+          const sampleViews = Number(vd.viewCount);
+          if (Number.isFinite(sampleLikes) && Number.isFinite(sampleViews) && sampleLikes > 0 && sampleViews >= 100) {
+            likeRates.push(sampleLikes / sampleViews);
+          }
 
           const formats =
             pr && pr.streamingData && Array.isArray(pr.streamingData.adaptiveFormats)
@@ -992,6 +998,8 @@
 
         const category = mostFrequent(categories) || null;
         const country = mostFrequent(countries) || (ytcfgGet("GL") || "PL").toUpperCase();
+        likeRates.sort((a, b) => a - b);
+        const likeRate = likeRates.length ? likeRates[likeRates.length >> 1] : null;
         const c = core.revenueConfig();
         const cpmPln = c.cpmPlnByCountry[country] != null ? c.cpmPlnByCountry[country] : c.cpmPlnByCountry._default;
         const nicheFactor = c.nicheFactor[category] != null ? c.nicheFactor[category] : c.nicheFactor.default;
@@ -1012,6 +1020,7 @@
           truncation,
           category,
           country,
+          likeRate,
           nowMs,
         });
 
@@ -1024,6 +1033,7 @@
           country,
           cpmPln,
           nicheFactor,
+          likeRate,
           hasAutoDubbing,
           hasMemberships: ident.hasMembershipBtn,
           truncatedVideos,
@@ -1081,8 +1091,8 @@
 
       const low = s.total.low;
       const high = s.total.high;
-      const moLow = s.total.monthlyLow;
-      const moHigh = s.total.monthlyHigh;
+      const mid = Number.isFinite(s.total.revenue) ? s.total.revenue : Math.sqrt(Math.max(0, low * high));
+      const moMid = mid / 12;
 
       const trendIcons = { rising: "↗", falling: "↘", mixed: "〰", insufficient: "·" };
       const trendIcon = trendIcons[s.trend.status] || "·";
@@ -1214,6 +1224,16 @@
         r.category
           ? h("span", { className: "ytcal-ca-pill" }, `${r.category} ×${r.nicheFactor}`)
           : null,
+        Number.isFinite(r.likeRate) && r.likeRate > 0
+          ? h(
+              "span",
+              {
+                className: "ytcal-ca-pill",
+                title: "Średni stosunek polubień do wyświetleń (koryguje estymowaną retencję)",
+              },
+              `ER ${(r.likeRate * 100).toFixed(1).replace(".", ",")}%`
+            )
+          : null,
         r.hasAutoDubbing
           ? h(
               "span",
@@ -1300,13 +1320,13 @@
             h(
               "span",
               { className: "ytcal-ca-money-big" },
-              `~${formatPlnCompact(low)} – ${formatPlnCompact(high)} zł`,
+              `~${formatPlnCompact(mid)} zł`,
               h("span", { className: "ytcal-ca-money-unit" }, " / rok")
             ),
             h(
               "span",
               { className: "ytcal-ca-money-mo" },
-              `(~${formatPlnCompact(moLow)} – ${formatPlnCompact(moHigh)} zł / mies.)`
+              `(${formatPlnCompact(low)} – ${formatPlnCompact(high)} zł · ~${formatPlnCompact(moMid)} zł / mies.)`
             )
           ),
           h(

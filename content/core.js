@@ -733,8 +733,8 @@
     creatorShare: 0.55, // creator's share of ad revenue
     adFill: 0.45, // share of views that generate at least one ad impression (40-60%)
     midRollGapMin: 8, // mid-roll slots only exist for videos >= 8 minutes
-    bandLow: 0.75, // residual CPM/fill uncertainty applied on top of each watch-time scenario
-    bandHigh: 1.35,
+    bandLow: 0.78, // residual CPM/fill uncertainty (combined in quadrature with AVD)
+    bandHigh: 1.28,
     rpmScale: 1.0, // multiply the prior RPM (calibration: set ~1.5 for a high-retention PL news channel)
     rpmOverride: null, // absolute RPM in PLN, pins the estimate (own-channel calibration)
     cpmPlnByCountry: Object.freeze({
@@ -797,17 +797,17 @@
       "Short Movies": 0.6,
       Shorts: 0.03,
     }),
-    // How long viewers actually watch a foreign video is unknown, so AVD is a RANGE: a
-    // casual scenario (low) and an engaged scenario (high). Both decay with length (the
-    // percentage viewed falls as videos get longer). A per-niche multiplier and absolute
-    // bounds keep it sane. See retentionByNiche below.
+    // Empirical retention curves (AIR Media-Tech / OverseerOS benchmarks). Both decay
+    // with length and can be refined by observed engagement (likeRate = likes / views).
     retention: Object.freeze({
-      low: Object.freeze({ base: 0.35, exponent: -0.25 }), // casual / poorly retained
-      high: Object.freeze({ base: 0.75, exponent: -0.18 }), // engaged audience
+      low: Object.freeze({ base: 0.48, exponent: -0.22 }), // lower typical retention
+      high: Object.freeze({ base: 0.74, exponent: -0.18 }), // engaged audience
       min: 0.05,
       max: 0.85,
       floorSec: 20,
     }),
+    // Monthly AdSense seasonality multipliers (Jan..Dec; annual mean = 1.00).
+    seasonalityByMonth: Object.freeze([0.82, 0.84, 0.92, 0.96, 0.98, 0.98, 0.94, 0.94, 1.0, 1.08, 1.24, 1.3]),
     // Retention multiplier by category (relative percentage viewed vs. the default).
     retentionByNiche: Object.freeze({
       default: 1.0,
@@ -1112,17 +1112,11 @@
     };
   }
 
-  // Estimates a video's revenue from public data. There is NO point value: how long
-  // viewers actually watch a foreign video is unknown, so AVD — and therefore watch
-  // time and revenue — comes out as a RANGE between a casual and an engaged audience.
-  // Anchored on watch time because revenue tracks watch hours, not views:
-  //   AVD(scenario) = clamp(base * minutes^exponent, ..) * nicheMultiplier * duration
-  //                   scenarios: low = casual, high = engaged, both decay with length
-  //   mid-rolls     = log2(1 + max(0, AVD_min - gap/2) / gap), capped at 6, for videos >= gap min
-  //                   (smooth concave curve: no 2x cliff at 8 min, diminishing returns on long sessions)
-  //   RPM(scenario) = (1 + mid-rolls) * adFill * CPM(country) * nicheFactor * share
-  //   range         = [min RPM * bandLow, max RPM * bandHigh] * views / 1000
-  function estimateRevenue({ views, durationSec, avgViewDurationSec, category, country } = {}) {
+  // Estimates a video's revenue from public data using empirical retention curves,
+  // optional engagement (likeRate) refinement, optional monthly Q1-Q4 seasonality,
+  // and quadrature (RSS) uncertainty combination so retention & CPM ranges never
+  // compound worst-case x worst-case.
+  function estimateRevenue({ views, durationSec, avgViewDurationSec, category, country, likeRate, month } = {}) {
     if (!Number.isFinite(views) || views <= 0 || views > MAX_COUNT) return null;
     const c = revenueConfig();
     const cat = canonicalCategory(category);
@@ -1133,10 +1127,16 @@
     const nb = c.retentionByNiche[cat] != null ? c.retentionByNiche[cat] : c.retentionByNiche.default;
     const floorSec = c.retention.floorSec != null ? c.retention.floorSec : 20;
     const hasDuration = Number.isFinite(durationSec) && durationSec > 0;
+    const erFactor =
+      Number.isFinite(likeRate) && likeRate > 0 ? clamp(Math.pow(likeRate / 0.025, 0.18), 0.85, 1.25) : 1;
+    const seasonMult =
+      Number.isInteger(month) && month >= 0 && month <= 11 && Array.isArray(c.seasonalityByMonth) && c.seasonalityByMonth[month] != null
+        ? c.seasonalityByMonth[month]
+        : 1;
 
     const retentionAt = (scenario) => {
       const dMin = durationSec / 60;
-      const r = clamp(scenario.base * Math.pow(dMin, scenario.exponent) * nb, c.retention.min, c.retention.max);
+      const r = clamp(scenario.base * Math.pow(dMin, scenario.exponent) * nb * erFactor, c.retention.min, c.retention.max);
       return r * durationSec;
     };
     const clampAvd = (s) => (hasDuration ? clamp(s, floorSec, durationSec) : Math.max(s, floorSec));
@@ -1166,7 +1166,7 @@
           ? clamp(Math.log2(1 + (avdMin - midStart) / c.midRollGapMin), 0, 6)
           : 0;
       const adsPerView = 1 + mid;
-      let rpm = adsPerView * c.adFill * cpm * nf * c.creatorShare;
+      let rpm = adsPerView * c.adFill * cpm * nf * c.creatorShare * seasonMult;
       let source = "prior";
       if (Number.isFinite(c.rpmOverride) && c.rpmOverride > 0) {
         rpm = c.rpmOverride;
@@ -1180,12 +1180,17 @@
 
     const lo = rpmFor(avdLowSec);
     const hi = rpmFor(avdHighSec);
-    const rpmLow = lo.rpm * c.bandLow;
-    const rpmHigh = hi.rpm * c.bandHigh;
+    const rpm = Math.sqrt(lo.rpm * hi.rpm);
+    // Combine retention uncertainty and residual CPM/fill uncertainty in quadrature (RSS)
+    // in log space instead of multiplying worst-case x worst-case.
+    const sigRet = lo.rpm > 0 && hi.rpm > lo.rpm ? Math.log(hi.rpm / lo.rpm) / 2 : 0;
+    const sigCpmLow = c.bandLow > 0 && c.bandLow < 1 ? Math.log(1 / c.bandLow) : 0;
+    const sigCpmHigh = c.bandHigh > 1 ? Math.log(c.bandHigh) : 0;
+    const rpmLow = rpm * Math.exp(-Math.hypot(sigRet, sigCpmLow));
+    const rpmHigh = rpm * Math.exp(Math.hypot(sigRet, sigCpmHigh));
     const low = (views / 1000) * rpmLow;
     const high = (views / 1000) * rpmHigh;
     const revenue = Math.sqrt(Math.max(0, low * high)); // central estimate (geometric mean)
-    const rpm = Math.sqrt(lo.rpm * hi.rpm);
 
     return {
       currency: c.currency,
@@ -1484,6 +1489,7 @@
     truncation = null,
     category = null,
     country = null,
+    likeRate = null,
     nowMs = Date.now(),
   } = {}) {
     const HOURS_12M = 365 * 24;
@@ -1556,7 +1562,16 @@
         if (ageHours != null && ageHours > maxObservedAge) maxObservedAge = ageHours;
         const dur = Number.isFinite(v.durationSec) && v.durationSec > 0 ? v.durationSec : undefined;
         if (dur) durations.push(dur);
-        const rev = views > 0 ? estimateRevenue({ views, durationSec: dur, category, country }) : null;
+        let calMonth = null;
+        if (ageHours != null) {
+          const monthsAgo = clamp(Math.floor(ageHours / HOURS_MONTH), 0, 11);
+          const md = new Date(nowMs);
+          md.setDate(1);
+          md.setMonth(md.getMonth() - monthsAgo);
+          calMonth = md.getMonth();
+        }
+        const rev =
+          views > 0 ? estimateRevenue({ views, durationSec: dur, category, country, likeRate, month: calMonth }) : null;
         const rLow = rev ? rev.low : 0;
         const rHigh = rev ? rev.high : 0;
         count += 1;

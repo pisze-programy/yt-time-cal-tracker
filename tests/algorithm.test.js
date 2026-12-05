@@ -471,6 +471,21 @@ ok(
   travelEst.low <= 9262 && 9262 <= travelEst.high,
   `PL Travel 2026 real (~9262 PLN) inside estimated range (${Math.round(travelEst.low)}-${Math.round(travelEst.high)})`
 );
+ok(
+  travelEst.high / travelEst.low < 2.0,
+  `quadrature keeps estimated range tight (${(travelEst.high / travelEst.low).toFixed(2)}x, want < 2.0x)`
+);
+
+// Engagement (likeRate) refinement & monthly Q1-Q4 seasonality
+const erLow = c.estimateRevenue({ views: 100000, durationSec: 1800, category: "Travel & Events", country: "PL", likeRate: 0.01 });
+const erHigh = c.estimateRevenue({ views: 100000, durationSec: 1800, category: "Travel & Events", country: "PL", likeRate: 0.05 });
+ok(erHigh.avdLowSec > erLow.avdLowSec && erHigh.rpm > erLow.rpm, "higher likeRate raises estimated retention & RPM");
+
+const janRev = c.estimateRevenue({ views: 100000, durationSec: 1800, category: "Travel & Events", country: "PL", month: 0 });
+const decRev = c.estimateRevenue({ views: 100000, durationSec: 1800, category: "Travel & Events", country: "PL", month: 11 });
+ok(decRev.rpm > janRev.rpm * 1.4, "Q4 Dec seasonality clearly exceeds Q1 Jan");
+const seasonMean = c.REVENUE_DEFAULTS.seasonalityByMonth.reduce((a, b) => a + b, 0) / 12;
+ok(Math.abs(seasonMean - 1) < 1e-9, "seasonality multipliers average to 1.0");
 
 // Shorts realistic Polish RPM (~0.22–0.40 PLN)
 const shortPl = c.estimateRevenue({ views: 1000000, durationSec: 45, category: "Shorts", country: "PL" });
@@ -1445,7 +1460,7 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
     header.appendChild(actionsHost);
     browse.appendChild(header);
 
-    const store = cachedPayload ? { ytcal_channel_audit_v4: { UCtest123: cachedPayload } } : {};
+    const store = cachedPayload ? { ytcal_channel_audit_v5: { UCtest123: cachedPayload } } : {};
     const caCtx = vm.createContext({
       Date,
       Math,
