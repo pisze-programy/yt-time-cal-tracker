@@ -16,7 +16,7 @@ window.YTCAL_FEATURES = {
     jitterMs: 150,         // random ± jitter (ms)
     maxPagesPerTab: 25,    // safety cap per tab (~750 videos / ~1200 shorts)
     sampleCount: 5,        // player probes for category, market & auto-dubbing detection
-    cacheTtlHours: 24,     // local cache TTL per channelId
+    cacheTtlHours: 8760,   // local cache TTL per channelId (365 days; refresh manually via "Odśwież")
   },
   // Tracks watch time and syncs it to Google Calendar.
   timeTracker: true,

@@ -292,7 +292,11 @@
     if (mins < 2) return "przed chwilą";
     if (mins < 60) return `${mins} min temu`;
     const hrs = Math.round(mins / 60);
-    return `${hrs} godz. temu`;
+    if (hrs < 24) return `${hrs} godz. temu`;
+    const days = Math.round(hrs / 24);
+    if (days < 30) return days === 1 ? "1 dzień temu" : `${days} dni temu`;
+    const months = Math.round(days / 30);
+    return `${months} mies. temu`;
   }
 
   function mostFrequent(list) {
@@ -353,7 +357,7 @@
         jitterMs: cfg.jitterMs != null ? cfg.jitterMs : 150,
         maxPagesPerTab: cfg.maxPagesPerTab != null ? cfg.maxPagesPerTab : 25,
         sampleCount: cfg.sampleCount != null ? cfg.sampleCount : 5,
-        cacheTtlHours: cfg.cacheTtlHours != null ? cfg.cacheTtlHours : 24,
+        cacheTtlHours: cfg.cacheTtlHours != null ? cfg.cacheTtlHours : 8760,
       };
     }
 
