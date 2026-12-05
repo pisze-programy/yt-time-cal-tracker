@@ -14,7 +14,7 @@
           return;
         }
         const t = (window.YTCAL_FEATURES && window.YTCAL_FEATURES.thresholds) || {};
-        const minViews = t.minViewsForScore != null ? t.minViewsForScore : 100;
+        const minViews = t.minViewsForScore != null ? t.minViewsForScore : 0;
         if (meta.views == null || meta.views < minViews) {
           this.#clearBadge(el);
           return;

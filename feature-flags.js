@@ -34,7 +34,7 @@ window.YTCAL_FEATURES = {
 
   // Scoring thresholds (see core.js -> analyze / isLowQuality).
   thresholds: {
-    minViewsForScore: 100,          // badge-only: hide the tile badge below this view count (filter still runs)
+    minViewsForScore: 0,            // badge-only: 0 = show badge for every scored video (matches filter)
     lowQualityMaxViews: 100,        // absolute floor: fewer than X views ...
     lowQualityMinAgeHours: 6,       // ... and older than Y hours = low quality
     lowQualityMinVph: 100,          // velocity floor (views/hour) within the first days

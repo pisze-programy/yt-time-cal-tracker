@@ -1597,6 +1597,202 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
     ok(Boolean(emptyPanel.querySelector(".ytcal-ca-chart-empty")), "chart: Shorts-only channel renders clean empty state");
     eq(emptyPanel.querySelectorAll(".ytcal-ca-bar").length, 0, "chart: zero bars when no long-form revenue");
 
+    // --- Regression: blurred tiles show badge BOTH above blur mask AND after unblurring (even < 100 views) ---
+    {
+      const makeTile = ({ id, isPlaylist = false }) => {
+        const classes = new Set();
+        const children = [];
+        const thumbChildren = [];
+        const makeEl = (tag) => {
+          const listeners = {};
+          const node = {
+            tagName: tag.toUpperCase(),
+            className: "",
+            textContent: "",
+            title: "",
+            dataset: {},
+            children: [],
+            setAttribute() {},
+            appendChild(ch) {
+              ch.remove = () => {
+                const i = this.children.indexOf(ch);
+                if (i >= 0) this.children.splice(i, 1);
+              };
+              this.children.push(ch);
+              return ch;
+            },
+            append(...chs) { chs.forEach((ch) => this.appendChild(ch)); },
+            addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+            click() { (listeners.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {}, currentTarget: this })); },
+            querySelector(sel) {
+              if (sel === ".ytcal-thumb-badge .ytcal-badge") {
+                const w = this.children.find((ch) => ch.className.includes("ytcal-thumb-badge"));
+                return w ? w.children[0] || null : null;
+              }
+              return null;
+            },
+            querySelectorAll(sel) {
+              if (sel === ".ytcal-filter-chip") {
+                return this.children.filter((ch) => ch.className.includes("ytcal-filter-chip"));
+              }
+              return [];
+            },
+          };
+          return node;
+        };
+        const thumb = {
+          tagName: "YT-THUMBNAIL-VIEW-MODEL",
+          children: thumbChildren,
+          appendChild(ch) {
+            ch.remove = () => {
+              const i = thumbChildren.indexOf(ch);
+              if (i >= 0) thumbChildren.splice(i, 1);
+            };
+            thumbChildren.push(ch);
+            return ch;
+          },
+          querySelector(sel) {
+            if (sel === ".ytcal-thumb-badge .ytcal-badge") {
+              const w = thumbChildren.find((ch) => ch.className.includes("ytcal-thumb-badge"));
+              return w ? w.children[0] || null : null;
+            }
+            return null;
+          },
+        };
+        const tile = {
+          tagName: isPlaylist ? "YTD-PLAYLIST-RENDERER" : "YTD-RICH-ITEM-RENDERER",
+          dataset: {},
+          style: { setProperty() {}, removeProperty() {} },
+          classList: {
+            add(k) { classes.add(k); },
+            remove(k) { classes.delete(k); },
+            contains(k) { return classes.has(k); },
+            toggle(k, force) {
+              if (force === undefined) { if (classes.has(k)) classes.delete(k); else classes.add(k); }
+              else if (force) classes.add(k);
+              else classes.delete(k);
+            },
+          },
+          getAttribute() { return null; },
+          appendChild(ch) {
+            ch.remove = () => {
+              const i = children.indexOf(ch);
+              if (i >= 0) children.splice(i, 1);
+            };
+            children.push(ch);
+            return ch;
+          },
+          querySelector(sel) {
+            if (sel === "yt-thumbnail-view-model") return thumb;
+            if (sel === ".ytcal-overlay") return children.find((ch) => ch.className === "ytcal-overlay") || null;
+            if (sel === ".ytcal-actions") return children.find((ch) => ch.className === "ytcal-actions") || null;
+            if (sel === ".ytcal-overlay-badge") return children.find((ch) => ch.className.includes("ytcal-overlay-badge")) || null;
+            if (sel.includes(".ytcal-thumb-badge")) {
+              return thumbChildren.find((ch) => ch.className.includes("ytcal-thumb-badge")) || null;
+            }
+            if (sel.includes('a[href*="/watch?v="]')) return { getAttribute: () => `/watch?v=${id}` };
+            return null;
+          },
+          querySelectorAll(sel) {
+            if (sel.includes(".ytcal-thumb-badge")) {
+              return thumbChildren.filter((ch) => ch.className.includes("ytcal-thumb-badge"));
+            }
+            return [];
+          },
+          _thumb: thumb,
+          _children: children,
+          _makeEl: makeEl,
+        };
+        return tile;
+      };
+
+      const runBoth = ({ tiles, metas, flags = {}, hidden = ["Low", "Weak"] }) => {
+        const makeEl = tiles[0]._makeEl;
+        const bodyChildren = [];
+        const sbCtx = vm.createContext({
+          Date, URL, URLSearchParams, Set, WeakMap, Map,
+          console: { log() {}, warn() {}, error() {} },
+          location: { origin: "https://www.youtube.com", pathname: "/" },
+          localStorage: {
+            getItem: (k) => (k === "ytcal.verdictHidden" ? JSON.stringify(hidden) : null),
+            setItem() {},
+          },
+          document: {
+            body: { appendChild(ch) { bodyChildren.push(ch); return ch; } },
+            createElement: (tag) => makeEl(tag),
+            createElementNS: (_ns, tag) => makeEl(tag),
+            querySelector: () => null,
+            contains: () => false,
+            addEventListener() {},
+          },
+          addEventListener() {},
+          YTCAL_FEATURES: Object.assign(
+            {
+              qualityFilter: true,
+              scoreBadge: true,
+              verdictFilter: true,
+              blurPlaylists: true,
+              thresholds: { minViewsForScore: 0 },
+            },
+            flags
+          ),
+          YTCAL: {
+            core: Object.assign({}, c, {
+              findItems: () => tiles,
+              isOutermost: () => true,
+              isShort: () => false,
+              extractMetadata: (el) => metas.get(el),
+            }),
+          },
+        });
+        sbCtx.window = sbCtx;
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "content", "tile-scanner.js"), "utf8"), sbCtx);
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "content", "features", "quality-filter.js"), "utf8"), sbCtx);
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "content", "features", "score-badge.js"), "utf8"), sbCtx);
+        const qf = new sbCtx.YTCAL.QualityFilterFeature();
+        const sb = new sbCtx.YTCAL.ScoreBadgeFeature();
+        const scanCtx = { items: tiles, getMeta: (el) => metas.get(el) };
+        // Run in exact production order: qualityFilter first, then scoreBadge.
+        qf.start(scanCtx);
+        sb.start(scanCtx);
+        return { qf, sb, bodyChildren };
+      };
+
+      // Case 1: Fresh 8-view video (2 min ago -> Weak · 33), filtered out by Weak filter
+      const lowViewTile = makeTile({ id: "hiroshima01" });
+      const playlistTile = makeTile({ id: "playlist001", isPlaylist: true });
+      const metas = new Map([
+        [lowViewTile, { views: 8, ageHours: 2 / 60, durationSec: 625 }],
+        [playlistTile, { views: null, ageHours: null, durationSec: null }],
+      ]);
+      const { bodyChildren } = runBoth({ tiles: [lowViewTile, playlistTile], metas, hidden: ["Low", "Weak"] });
+
+      ok(lowViewTile.classList.contains("ytcal-low-quality"), "blurred badge: 8-view Weak video is blurred");
+      eq(lowViewTile.querySelector(".ytcal-overlay-badge"), null, "blurred badge: no duplicate overlay badge");
+      const thumbBadge = lowViewTile._thumb.querySelector(".ytcal-thumb-badge .ytcal-badge");
+      ok(Boolean(thumbBadge), "blurred badge: single .ytcal-thumb-badge rendered for 8-view video");
+      ok(thumbBadge && thumbBadge.textContent.startsWith("Weak"), "blurred badge: thumb badge shows Weak");
+
+      // Playlist stays blurred WITHOUT any verdict badge
+      ok(playlistTile.classList.contains("ytcal-low-quality"), "blurred badge: playlist stays blurred");
+      eq(playlistTile._thumb.querySelector(".ytcal-thumb-badge .ytcal-badge"), null, "blurred badge: playlist has no thumb badge");
+
+      // Unblur via bottom filter bar chip click -> single thumb badge stays visible!
+      const bar = bodyChildren.find((n) => n.className === "ytcal-filter-bar");
+      const weakChip = bar && bar.children.find((b) => b.dataset && b.dataset.verdict === "Weak");
+      ok(Boolean(weakChip), "blurred badge: Weak chip exists on bottom bar");
+      weakChip.click();
+      ok(!lowViewTile.classList.contains("ytcal-low-quality"), "blurred badge: clicking Weak chip unblurs tile");
+      ok(Boolean(lowViewTile._thumb.querySelector(".ytcal-thumb-badge .ytcal-badge")), "blurred badge: thumb badge stays visible after unblurring");
+
+      // Case 2: scoreBadge: false blurs without rendering any badge
+      const disabledTile = makeTile({ id: "disabled001" });
+      const dMetas = new Map([[disabledTile, { views: 8, ageHours: 2 / 60, durationSec: 625 }]]);
+      runBoth({ tiles: [disabledTile], metas: dMetas, flags: { scoreBadge: false }, hidden: ["Low", "Weak"] });
+      ok(disabledTile.classList.contains("ytcal-low-quality"), "scoreBadge:false still blurs tile");
+      eq(disabledTile._thumb.querySelector(".ytcal-thumb-badge .ytcal-badge"), null, "scoreBadge:false does not render thumb badge");
+    }
+
     console.log(`\n${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);
   })();

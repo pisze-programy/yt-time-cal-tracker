@@ -278,6 +278,11 @@ html.ytcal-idle .ytcal-filter-bar {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
 }
 
+/* When a tile is blurred, shift the single thumbnail badge left of the top-right action buttons. */
+.ytcal-low-quality:not(.ytcal-revealed) .ytcal-thumb-badge {
+  right: 48px;
+}
+
 /* Watch page analytics card (above the title). */
 .ytcal-watch-stats {
   position: relative;
