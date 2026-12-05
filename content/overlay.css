@@ -14,6 +14,9 @@
   --ytcal-text-muted: #606060;
   --ytcal-chart-bar: #1f77b4;
   --ytcal-chart-bar-hover: #175c8c;
+  --ytcal-chart-bar-est: #9ca3af;
+  --ytcal-chart-bar-est-hover: #71717a;
+  --ytcal-avg-line: #ca8a04;
   --ytcal-grid: rgba(0, 0, 0, 0.09);
   --ytcal-axis: rgba(0, 0, 0, 0.28);
   --ytcal-col-hover: rgba(0, 0, 0, 0.035);
@@ -37,6 +40,9 @@ html[dark] {
   --ytcal-text-muted: #a1a1aa;
   --ytcal-chart-bar: #3b82c4;
   --ytcal-chart-bar-hover: #5299d9;
+  --ytcal-chart-bar-est: #6b7280;
+  --ytcal-chart-bar-est-hover: #858c99;
+  --ytcal-avg-line: #facc15;
   --ytcal-grid: rgba(255, 255, 255, 0.1);
   --ytcal-axis: rgba(255, 255, 255, 0.28);
   --ytcal-col-hover: rgba(255, 255, 255, 0.045);
@@ -891,6 +897,35 @@ html.ytcal-hide-playables ytd-mini-guide-entry-renderer:has(a[href^="/playables"
   background: var(--ytcal-axis);
 }
 
+.ytcal-ca-avgline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1.5px dashed var(--ytcal-avg-line);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.ytcal-ca-avglabel {
+  position: absolute;
+  right: 2px;
+  bottom: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ytcal-panel-bg);
+  color: var(--ytcal-avg-line);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.ytcal-ca-avgline.is-below .ytcal-ca-avglabel {
+  bottom: auto;
+  top: 3px;
+}
+
 .ytcal-ca-bars {
   position: relative;
   z-index: 1;
@@ -938,6 +973,21 @@ html.ytcal-hide-playables ytd-mini-guide-entry-renderer:has(a[href^="/playables"
 .ytcal-ca-col:hover .ytcal-ca-bar,
 .ytcal-ca-col:focus-visible .ytcal-ca-bar {
   background: var(--ytcal-chart-bar-hover);
+}
+
+.ytcal-ca-col.is-estimated .ytcal-ca-bar {
+  background: var(--ytcal-chart-bar-est);
+  opacity: 0.78;
+}
+
+.ytcal-ca-col.is-estimated:hover .ytcal-ca-bar,
+.ytcal-ca-col.is-estimated:focus-visible .ytcal-ca-bar {
+  background: var(--ytcal-chart-bar-est-hover);
+  opacity: 0.92;
+}
+
+.ytcal-ca-col.is-estimated .ytcal-ca-bar-val {
+  color: var(--ytcal-text-muted);
 }
 
 .ytcal-ca-bar-val {
@@ -1007,9 +1057,47 @@ html.ytcal-hide-playables ytd-mini-guide-entry-renderer:has(a[href^="/playables"
 }
 
 .ytcal-ca-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
   font-size: 11px;
   color: var(--ytcal-text-muted);
   line-height: 1.4;
+}
+
+.ytcal-ca-foot-avg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--ytcal-avg-line);
+  white-space: nowrap;
+}
+
+.ytcal-ca-avgswatch {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+  border-top: 1.5px dashed var(--ytcal-avg-line);
+}
+
+.ytcal-ca-foot-est {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+  color: var(--ytcal-text-muted);
+  white-space: nowrap;
+}
+
+.ytcal-ca-estswatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--ytcal-chart-bar-est);
+  opacity: 0.8;
 }
 
 /* Accessibility: preserve boundaries, bars, and indicators in Windows High Contrast. */

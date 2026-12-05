@@ -687,6 +687,39 @@ eq(c.parseAgeHours("tydzień temu"), 24 * 7, "parseAgeHours: tydzień temu");
     Math.abs(withStreams.total.low - (withStreams.long.low + withStreams.streams.low + withStreams.shorts.low)) < 1e-6,
     "total.low sums long + streams + shorts"
   );
+
+  // Truncated mega-channel (e.g. Kanał Zero): extrapolates missing earlier months & marks them estimated
+  const truncated = c.summarizeChannelAudit({
+    videos: [
+      { id: "v_cur", views: 200000, durationSec: 1800, ageHours: c.parseAgeHours("10 dni temu") },
+      { id: "v_m1", views: 400000, durationSec: 1800, ageHours: c.parseAgeHours("1 miesiąc temu") },
+      { id: "v_m2", views: 420000, durationSec: 1800, ageHours: c.parseAgeHours("2 miesiące temu") },
+      { id: "v_m3_part", views: 50000, durationSec: 1800, ageHours: c.parseAgeHours("3 miesiące temu") },
+    ],
+    streams: [
+      { id: "s_cur", views: 100000, durationSec: 3600, ageHours: c.parseAgeHours("5 dni temu") },
+      { id: "s_m1", views: 180000, durationSec: 3600, ageHours: c.parseAgeHours("1 miesiąc temu") },
+      { id: "s_m2", views: 200000, durationSec: 3600, ageHours: c.parseAgeHours("2 miesiące temu") },
+      { id: "s_m3", views: 190000, durationSec: 3600, ageHours: c.parseAgeHours("3 miesiące temu") },
+      { id: "s_m4", views: 170000, durationSec: 3600, ageHours: c.parseAgeHours("4 miesiące temu") },
+      { id: "s_m5_part", views: 30000, durationSec: 3600, ageHours: c.parseAgeHours("5 miesięcy temu") },
+    ],
+    shorts: [{ id: "sh1", views: 10000000 }],
+    truncation: {
+      videos: { maxAgeHours: c.parseAgeHours("3 miesiące temu") },
+      streams: { maxAgeHours: c.parseAgeHours("5 miesięcy temu") },
+      shorts: { coveredDays: 90 },
+    },
+    category: "People & Blogs",
+    country: "PL",
+    nowMs: Date.UTC(2026, 11, 5),
+  });
+  ok(truncated.hasEstimatedMonths, "truncated mega-channel sets hasEstimatedMonths");
+  ok(truncated.months.every((m) => m.revenueMid > 0), "all 12 months filled (no empty zeros before cutoff)");
+  ok(!truncated.months[11].estimated && !truncated.months[10].estimated && !truncated.months[9].estimated, "fully observed recent months stay non-estimated");
+  ok(truncated.months[0].estimated && truncated.months[4].estimated && truncated.months[8].estimated, "earlier missing/partial months marked estimated");
+  ok(truncated.shorts.estimated && truncated.shorts.views > 35000000, "truncated shorts extrapolated proportionally to 365 days");
+  ok(truncated.trend.status !== "rising", "truncated mega-channel does not emit false 'rising' trend");
 }
 
 // --- verdict filter chips + tile scanner DOM-recycling & re-injection ---
@@ -1412,7 +1445,7 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
     header.appendChild(actionsHost);
     browse.appendChild(header);
 
-    const store = cachedPayload ? { ytcal_channel_audit_v3: { UCtest123: cachedPayload } } : {};
+    const store = cachedPayload ? { ytcal_channel_audit_v4: { UCtest123: cachedPayload } } : {};
     const caCtx = vm.createContext({
       Date,
       Math,
@@ -1603,6 +1636,40 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
       bars.some((b) => b.getAttribute("style") === `height:${expectedTopPct}%`),
       `chart: tallest bar height matches revenueMid/scale.max (${expectedTopPct}%)`
     );
+    const avgLine = chart.querySelector(".ytcal-ca-avgline");
+    ok(Boolean(avgLine), "chart: renders dashed average reference line");
+    const avgRev = summary.months.reduce((a, m) => a + m.revenueMid, 0) / summary.months.length;
+    const expectedAvgPct = ((avgRev / sc.max) * 100).toFixed(2);
+    eq(avgLine && avgLine.getAttribute("style"), `bottom:${expectedAvgPct}%`, "chart: average line positioned at avgRev/scale.max");
+    const footAvg = panel.querySelector(".ytcal-ca-foot-avg");
+    ok(Boolean(footAvg && getText(footAvg).includes("Śr.")), "chart: footer includes Śr. average legend");
+    eq(chart.querySelectorAll(".ytcal-ca-col.is-estimated").length, 0, "chart: non-truncated channel has 0 gray estimated bars");
+    eq(panel.querySelector(".ytcal-ca-foot-est"), null, "chart: non-truncated channel hides Estymowane swatch");
+
+    // Truncated mega-channel renders gray .is-estimated columns + Estymowane footer legend
+    const truncSummary = c.summarizeChannelAudit({
+      videos: [
+        { id: "t0", views: 300000, durationSec: 1800, ageHours: c.parseAgeHours("10 dni temu") },
+        { id: "t1", views: 400000, durationSec: 1800, ageHours: c.parseAgeHours("1 miesiąc temu") },
+        { id: "t2", views: 410000, durationSec: 1800, ageHours: c.parseAgeHours("2 miesiące temu") },
+      ],
+      truncation: { videos: { maxAgeHours: c.parseAgeHours("2 miesiące temu") } },
+      category: "People & Blogs",
+      country: "PL",
+      nowMs: Date.UTC(2026, 11, 5),
+    });
+    const { caCtx: trCtx, browse: trBrowse, actionsHost: trHost } = makeChannelSandbox({
+      ...cachedPayload,
+      truncatedVideos: true,
+      summary: truncSummary,
+    });
+    const trFeat = new trCtx.YTCAL.ChannelAuditFeature();
+    trFeat.start();
+    trHost.querySelector(".ytcal-earn-btn").click();
+    await flush();
+    const trPanel = trBrowse.querySelector(".ytcal-channel-audit");
+    ok(trPanel.querySelectorAll(".ytcal-ca-col.is-estimated").length >= 9, "chart: truncated channel renders gray .is-estimated bars for missing months");
+    ok(Boolean(trPanel.querySelector(".ytcal-ca-foot-est")), "chart: truncated channel renders Estymowane footer swatch");
 
     // Legacy cached entry missing revenueMid falls back to sqrt(low*high)
     const legacySummary = JSON.parse(JSON.stringify(summary));

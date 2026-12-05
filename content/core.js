@@ -1467,13 +1467,21 @@
     return String(Math.round(n));
   }
 
-  // Aggregates 12-month channel videos & shorts into annual revenue estimates,
-  // 4 rolling quarters (with best/worst tagging), popularity trend (wzrostowa /
-  // spadkowa / mieszana), and a concise Polish analytical summary.
+  function medianOf(nums) {
+    if (!nums.length) return 0;
+    const s = [...nums].sort((a, b) => a - b);
+    const mid = s.length >> 1;
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+
+  // Aggregates 12-month channel videos, streams & shorts into annual revenue estimates,
+  // 12 monthly buckets (with mathematical extrapolation for truncated mega-channels),
+  // 4 rolling quarters, popularity trend, and a concise Polish analytical summary.
   function summarizeChannelAudit({
     videos = [],
     streams = [],
     shorts = [],
+    truncation = null,
     category = null,
     country = null,
     nowMs = Date.now(),
@@ -1483,24 +1491,26 @@
     const HOURS_MONTH = 30 * 24;
     const Q_RANGES = ["9–12 mies. temu", "6–9 mies. temu", "3–6 mies. temu", "ostatnie 3 mies."];
 
-    const months = [];
-    for (let i = 0; i < 12; i++) {
-      const d = new Date(nowMs);
-      d.setDate(1);
-      d.setMonth(d.getMonth() - (11 - i));
-      months.push({
-        index: i,
-        label: PL_MONTH_SHORT[d.getMonth()],
-        year: d.getFullYear(),
-        videos: 0,
-        views: 0,
-        low: 0,
-        high: 0,
-        revenueMid: 0,
-        tag: null,
+    const makeEmptyMonths = () =>
+      Array.from({ length: 12 }, (_, i) => {
+        const d = new Date(nowMs);
+        d.setDate(1);
+        d.setMonth(d.getMonth() - (11 - i));
+        return {
+          index: i,
+          label: PL_MONTH_SHORT[d.getMonth()],
+          year: d.getFullYear(),
+          videos: 0,
+          views: 0,
+          low: 0,
+          high: 0,
+          revenueMid: 0,
+          estimated: false,
+          tag: null,
+        };
       });
-    }
 
+    const months = makeEmptyMonths();
     const quarters = [0, 1, 2, 3].map((i) => ({
       index: i,
       label: quarterCalendarLabel(nowMs, i),
@@ -1517,40 +1527,42 @@
       tag: null,
     }));
 
-    let longViews = 0;
-    let longLow = 0;
-    let longHigh = 0;
     let longWhLow = 0;
     let longWhHigh = 0;
-    let longCount = 0;
-    let streamCount = 0;
-    let streamViews = 0;
-    let streamLow = 0;
-    let streamHigh = 0;
     const durations = [];
     const scoredVideos = [];
 
-    const ingestLong = (list, isStream) => {
+    const ingestSeries = (list, isStream, truncInfo) => {
+      const sMonths = Array.from({ length: 12 }, () => ({
+        videos: 0,
+        views: 0,
+        low: 0,
+        high: 0,
+        matureCount: 0,
+        matureViews: 0,
+        estimated: false,
+      }));
+      let maxObservedAge = 0;
+      let count = 0;
+      let viewsSum = 0;
+      let lowSum = 0;
+      let highSum = 0;
+      let estimated = false;
+
       for (const v of list) {
         const views = Number(v.views) || 0;
         const ageHours = Number.isFinite(v.ageHours) ? v.ageHours : null;
         if (ageHours != null && ageHours >= HOURS_12M) continue;
+        if (ageHours != null && ageHours > maxObservedAge) maxObservedAge = ageHours;
         const dur = Number.isFinite(v.durationSec) && v.durationSec > 0 ? v.durationSec : undefined;
         if (dur) durations.push(dur);
         const rev = views > 0 ? estimateRevenue({ views, durationSec: dur, category, country }) : null;
         const rLow = rev ? rev.low : 0;
         const rHigh = rev ? rev.high : 0;
-        if (isStream) {
-          streamCount += 1;
-          streamViews += views;
-          streamLow += rLow;
-          streamHigh += rHigh;
-        } else {
-          longCount += 1;
-          longViews += views;
-          longLow += rLow;
-          longHigh += rHigh;
-        }
+        count += 1;
+        viewsSum += views;
+        lowSum += rLow;
+        highSum += rHigh;
         if (rev) {
           longWhLow += rev.watchHoursLow;
           longWhHigh += rev.watchHoursHigh;
@@ -1567,35 +1579,136 @@
 
         if (ageHours != null) {
           const monthsAgo = clamp(Math.floor(ageHours / HOURS_MONTH), 0, 11);
-          const m = months[11 - monthsAgo];
-          m.videos += 1;
-          m.views += views;
-          m.low += rLow;
-          m.high += rHigh;
-
-          // Map [0, 3m) -> q=3, [3m, 6m) -> q=2, [6m, 9m) -> q=1, [9m, 12m) -> q=0
-          const qIdx = clamp(3 - Math.floor(monthsAgo / 3), 0, 3);
-          const q = quarters[qIdx];
-          q.videos += 1;
-          q.views += views;
-          q.low += rLow;
-          q.high += rHigh;
+          const sm = sMonths[11 - monthsAgo];
+          sm.videos += 1;
+          sm.views += views;
+          sm.low += rLow;
+          sm.high += rHigh;
           if (ageHours >= HOURS_7D) {
-            q.matureCount += 1;
-            q.matureViews += views;
+            sm.matureCount += 1;
+            sm.matureViews += views;
           }
         }
       }
+
+      // Mathematical extrapolation for mega-channels that hit the page cap before 12 months.
+      const truncAge =
+        truncInfo && Number.isFinite(truncInfo.maxAgeHours) && truncInfo.maxAgeHours > 0
+          ? truncInfo.maxAgeHours
+          : maxObservedAge;
+      if (truncInfo && count > 0 && truncAge > 0 && truncAge < HOURS_12M) {
+        const boundaryMonthsAgo = clamp(Math.floor(truncAge / HOURS_MONTH), 0, 11);
+        const cutIdx = 11 - boundaryMonthsAgo;
+
+        // Build robust monthly baseline from fully observed months (strictly newer than cutIdx).
+        let baseVideos = 0;
+        let baseViews = 0;
+        let baseLow = 0;
+        let baseHigh = 0;
+
+        const fullMonths = [];
+        for (let i = cutIdx + 1; i < 12; i++) {
+          if (sMonths[i].videos > 0) fullMonths.push(sMonths[i]);
+        }
+
+        if (fullMonths.length >= 2) {
+          // Prefer mature full months (exclude partial current month 11 if we have >=2 earlier full months).
+          const maturePool = fullMonths.length >= 3 && sMonths[11].videos > 0 ? fullMonths.slice(0, -1) : fullMonths;
+          baseVideos = Math.max(1, Math.round(medianOf(maturePool.map((m) => m.videos))));
+          baseViews = medianOf(maturePool.map((m) => m.views));
+          baseLow = medianOf(maturePool.map((m) => m.low));
+          baseHigh = medianOf(maturePool.map((m) => m.high));
+        } else if (fullMonths.length === 1) {
+          baseVideos = fullMonths[0].videos;
+          baseViews = fullMonths[0].views;
+          baseLow = fullMonths[0].low;
+          baseHigh = fullMonths[0].high;
+        } else {
+          // Truncated inside the very first month: scale observed rate to 1 full month.
+          const observedMonths = Math.max(1 / 30, truncAge / HOURS_MONTH);
+          const factor = 1 / observedMonths;
+          baseVideos = Math.max(1, Math.round(count * factor));
+          baseViews = viewsSum * factor;
+          baseLow = lowSum * factor;
+          baseHigh = highSum * factor;
+        }
+
+        if (baseLow > 0 || baseViews > 0) {
+          // Top up the partially fetched boundary month if it falls noticeably short of baseline.
+          const cur = sMonths[cutIdx];
+          if (cur.low < baseLow * 0.85) {
+            const addVideos = Math.max(0, baseVideos - cur.videos);
+            const addViews = Math.max(0, baseViews - cur.views);
+            const addLow = Math.max(0, baseLow - cur.low);
+            const addHigh = Math.max(0, baseHigh - cur.high);
+            cur.videos += addVideos;
+            cur.views += addViews;
+            cur.low += addLow;
+            cur.high += addHigh;
+            cur.estimated = true;
+            count += addVideos;
+            viewsSum += addViews;
+            lowSum += addLow;
+            highSum += addHigh;
+            estimated = true;
+          }
+
+          // Project monthly baseline onto every unfetched earlier month (0 .. cutIdx - 1).
+          for (let i = 0; i < cutIdx; i++) {
+            sMonths[i].videos = baseVideos;
+            sMonths[i].views = baseViews;
+            sMonths[i].low = baseLow;
+            sMonths[i].high = baseHigh;
+            sMonths[i].estimated = true;
+            count += baseVideos;
+            viewsSum += baseViews;
+            lowSum += baseLow;
+            highSum += baseHigh;
+            estimated = true;
+          }
+        }
+      }
+
+      // Merge into combined monthly & quarterly buckets.
+      for (let i = 0; i < 12; i++) {
+        const sm = sMonths[i];
+        const m = months[i];
+        m.videos += sm.videos;
+        m.views += sm.views;
+        m.low += sm.low;
+        m.high += sm.high;
+        if (sm.estimated) m.estimated = true;
+
+        const qIdx = Math.floor(i / 3);
+        const q = quarters[qIdx];
+        q.videos += sm.videos;
+        q.views += sm.views;
+        q.low += sm.low;
+        q.high += sm.high;
+        q.matureCount += sm.matureCount;
+        q.matureViews += sm.matureViews;
+      }
+
+      return { count, views: viewsSum, low: lowSum, high: highSum, estimated };
     };
 
-    ingestLong(videos, false);
-    ingestLong(streams, true);
+    const longRes = ingestSeries(videos, false, truncation && truncation.videos);
+    const streamRes = ingestSeries(streams, true, truncation && truncation.streams);
+    const longCount = longRes.count;
+    const longViews = longRes.views;
+    const longLow = longRes.low;
+    const longHigh = longRes.high;
+    const streamCount = streamRes.count;
+    const streamViews = streamRes.views;
+    const streamLow = streamRes.low;
+    const streamHigh = streamRes.high;
     const combinedLongViews = longViews + streamViews;
 
     let shortViews = 0;
     let shortLow = 0;
     let shortHigh = 0;
     let shortCount = 0;
+    let shortsEstimated = false;
     for (const s of shorts) {
       const views = Number(s.views) || 0;
       shortCount += 1;
@@ -1612,6 +1725,21 @@
           shortHigh += rev.high;
         }
       }
+    }
+    const shortsTrunc = truncation && truncation.shorts;
+    if (
+      shortsTrunc &&
+      shortCount > 0 &&
+      Number.isFinite(shortsTrunc.coveredDays) &&
+      shortsTrunc.coveredDays > 0 &&
+      shortsTrunc.coveredDays < 350
+    ) {
+      const scale = clamp(365 / shortsTrunc.coveredDays, 1, 24);
+      shortCount = Math.round(shortCount * scale);
+      shortViews = Math.round(shortViews * scale);
+      shortLow *= scale;
+      shortHigh *= scale;
+      shortsEstimated = true;
     }
 
     durations.sort((a, b) => a - b);
@@ -1682,9 +1810,14 @@
           (5 * meanQ)
         : 0;
 
+    const estimatedMonthsCount = months.filter((m) => m.estimated).length;
+
     let status = "mixed";
     let verdictLabel = "Mieszana";
-    if (scoredVideos.length < 4 || nonEmpty.length < 2) {
+    if (estimatedMonthsCount >= 6) {
+      status = "insufficient";
+      verdictLabel = "Estymowane";
+    } else if (scoredVideos.length < 4 || nonEmpty.length < 2) {
       status = "insufficient";
       verdictLabel = "Za mało danych";
     } else if (
@@ -1769,6 +1902,7 @@
         rpmHigh: longViews > 0 ? longHigh / (longViews / 1000) : 0,
         rpm: longViews > 0 ? longMid / (longViews / 1000) : 0,
         medianDurMin,
+        estimated: longRes.estimated,
       },
       streams: {
         count: streamCount,
@@ -1779,6 +1913,7 @@
         rpmLow: streamViews > 0 ? streamLow / (streamViews / 1000) : 0,
         rpmHigh: streamViews > 0 ? streamHigh / (streamViews / 1000) : 0,
         rpm: streamViews > 0 ? streamMid / (streamViews / 1000) : 0,
+        estimated: streamRes.estimated,
       },
       shorts: {
         count: shortCount,
@@ -1789,7 +1924,10 @@
         rpmLow: shortViews > 0 ? shortLow / (shortViews / 1000) : 0,
         rpmHigh: shortViews > 0 ? shortHigh / (shortViews / 1000) : 0,
         rpm: shortViews > 0 ? shortMid / (shortViews / 1000) : 0,
+        estimated: shortsEstimated,
       },
+      hasEstimatedMonths: estimatedMonthsCount > 0,
+      estimatedMonthsCount,
       total: {
         views: combinedLongViews + shortViews,
         low: totalLow,

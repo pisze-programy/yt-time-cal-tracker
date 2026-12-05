@@ -6,7 +6,7 @@
 
   const YTCAL = (window.YTCAL = window.YTCAL || {});
   const ORIGIN = "https://www.youtube.com";
-  const CACHE_KEY = "ytcal_channel_audit_v3";
+  const CACHE_KEY = "ytcal_channel_audit_v4";
   const MAX_CACHE_ENTRIES = 30;
   const VIDEOS_PARAMS = "EgZ2aWRlb3PyBgQKAjoA";
   const SHORTS_PARAMS = "EgZzaG9ydHPyBgUKA5oBAA==";
@@ -355,7 +355,7 @@
       return {
         delayMs: cfg.delayMs != null ? cfg.delayMs : 500,
         jitterMs: cfg.jitterMs != null ? cfg.jitterMs : 150,
-        maxPagesPerTab: cfg.maxPagesPerTab != null ? cfg.maxPagesPerTab : 25,
+        maxPagesPerTab: cfg.maxPagesPerTab != null ? cfg.maxPagesPerTab : 12,
         sampleCount: cfg.sampleCount != null ? cfg.sampleCount : 5,
         cacheTtlHours: cfg.cacheTtlHours != null ? cfg.cacheTtlHours : 8760,
       };
@@ -706,7 +706,11 @@
       let shorts = [];
       let streamsParams = ident.streamsParams || null;
       let truncatedVideos = false;
+      let truncatedStreams = false;
       let truncatedShorts = false;
+      let oldestVideoAge = 0;
+      let oldestStreamAge = 0;
+      let lastShortProbeMs = null;
       let partialWarning = null;
 
       try {
@@ -763,6 +767,7 @@
               reachedCutoff = true;
               continue;
             }
+            if (item.ageHours != null && item.ageHours > oldestVideoAge) oldestVideoAge = item.ageHours;
             videos.push(item);
           }
 
@@ -802,6 +807,7 @@
                   stCutoff = true;
                   continue;
                 }
+                if (item.ageHours != null && item.ageHours > oldestStreamAge) oldestStreamAge = item.ageHours;
                 streams.push(item);
               }
               progress.pct = Math.min(52, 42 + page * 2);
@@ -811,7 +817,7 @@
 
               stCont = parsed.continuation;
               if (stCutoff || !stCont || !parsed.items.length) break;
-              if (page === cfg.maxPagesPerTab) truncatedVideos = true;
+              if (page === cfg.maxPagesPerTab) truncatedStreams = true;
             }
           } catch (err) {
             if (err && err.name === "AbortError") throw err;
@@ -851,6 +857,7 @@
             const tail = allShorts[allShorts.length - 1];
             const probe = await this.#probePublishMs(client, tail.id);
             if (probe.pr) playerCache.set(tail.id, probe.pr);
+            if (probe.ms != null) lastShortProbeMs = probe.ms;
 
             progress.pct = Math.min(76, 56 + page * 3);
             progress.detail = `${allShorts.length} Shortsów`;
@@ -989,10 +996,20 @@
         const cpmPln = c.cpmPlnByCountry[country] != null ? c.cpmPlnByCountry[country] : c.cpmPlnByCountry._default;
         const nicheFactor = c.nicheFactor[category] != null ? c.nicheFactor[category] : c.nicheFactor.default;
 
+        const truncation = {
+          videos: truncatedVideos ? { maxAgeHours: oldestVideoAge } : null,
+          streams: truncatedStreams ? { maxAgeHours: oldestStreamAge } : null,
+          shorts:
+            truncatedShorts && lastShortProbeMs != null
+              ? { coveredDays: Math.max(1, (nowMs - lastShortProbeMs) / (24 * 3600 * 1000)) }
+              : null,
+        };
+
         const summary = core.summarizeChannelAudit({
           videos,
           streams,
           shorts,
+          truncation,
           category,
           country,
           nowMs,
@@ -1010,6 +1027,7 @@
           hasAutoDubbing,
           hasMemberships: ident.hasMembershipBtn,
           truncatedVideos,
+          truncatedStreams,
           truncatedShorts,
           partialWarning,
           summary,
@@ -1077,6 +1095,7 @@
           : 0
       );
       const maxRev = Math.max(0, ...monthRevs);
+      const avgRev = monthRevs.length ? monthRevs.reduce((acc, v) => acc + v, 0) / monthRevs.length : 0;
       const scale = computeNiceScale(maxRev);
 
       let chartBody;
@@ -1108,14 +1127,16 @@
           const rev = monthRevs[idx];
           const barPct = rev > 0 ? Math.min(100, (rev / scale.max) * 100) : 0;
           const isYearStart = idx > 0 && m.year !== months[idx - 1].year;
+          const isEst = Boolean(m.estimated);
           const tip =
             m.videos > 0
-              ? `${m.label} ${m.year}: ~${formatPlnCompact(rev)} zł (${formatPlnCompact(m.low)}–${formatPlnCompact(m.high)} zł) · ${formatViewsCompact(m.views)} wyśw. · ${formatFilmCount(m.videos)}`
+              ? `${m.label} ${m.year}${isEst ? " (estymacja)" : ""}: ~${formatPlnCompact(rev)} zł (${formatPlnCompact(m.low)}–${formatPlnCompact(m.high)} zł) · ${formatViewsCompact(m.views)} wyśw. · ${formatFilmCount(m.videos)}`
               : `${m.label} ${m.year}: brak nowych długich filmów`;
 
           const colCls =
             "ytcal-ca-col" +
             (isYearStart ? " is-year-start" : "") +
+            (isEst ? " is-estimated" : "") +
             (rev <= 0 ? " is-empty" : "");
 
           return h(
@@ -1148,6 +1169,20 @@
           );
         });
 
+        const avgPct = avgRev > 0 && scale.max > 0 ? Math.min(100, (avgRev / scale.max) * 100) : 0;
+        const avgLine =
+          avgRev > 0 && scale.max > 0
+            ? h(
+                "div",
+                {
+                  className: "ytcal-ca-avgline" + (avgPct > 86 ? " is-below" : ""),
+                  style: `bottom:${avgPct.toFixed(2)}%`,
+                  "aria-hidden": "true",
+                },
+                h("span", { className: "ytcal-ca-avglabel" }, `Śr. ${formatPlnShort(avgRev)}`)
+              )
+            : null;
+
         chartBody = h(
           "div",
           { className: "ytcal-ca-chart-scroll" },
@@ -1165,7 +1200,8 @@
               "div",
               { className: "ytcal-ca-plot" },
               h("div", { className: "ytcal-ca-gridlines", "aria-hidden": "true" }, ...gridLines),
-              h("div", { className: "ytcal-ca-bars" }, ...barCols)
+              h("div", { className: "ytcal-ca-bars" }, ...barCols),
+              avgLine
             ),
             h("div", { className: "ytcal-ca-xcorner" }),
             h("div", { className: "ytcal-ca-xaxis" }, ...xCols)
@@ -1200,9 +1236,12 @@
           : null,
       ];
 
+      const hasEstMonths = Boolean(s.hasEstimatedMonths || months.some((m) => m.estimated));
       const warnings = [];
-      if (r.truncatedVideos || r.truncatedShorts) {
-        warnings.push("Osiągnięto bezpieczny limit stron — dane obejmują najnowsze publikacje.");
+      if (hasEstMonths || r.truncatedVideos || r.truncatedStreams || r.truncatedShorts) {
+        warnings.push(
+          "Duży kanał — pobrano najnowsze publikacje, a starsze miesiące (szare słupki) oszacowano matematycznie."
+        );
       }
       if (r.partialWarning) warnings.push(r.partialWarning);
 
@@ -1333,7 +1372,27 @@
         h(
           "div",
           { className: "ytcal-ca-foot" },
-          "Szacunek brutto z reklam i YT Premium na podstawie publikacji z ostatnich 12 mies. (bez współprac sponsorskich)."
+          avgRev > 0
+            ? h(
+                "span",
+                { className: "ytcal-ca-foot-avg" },
+                h("span", { className: "ytcal-ca-avgswatch", "aria-hidden": "true" }),
+                `Śr. ~${formatPlnCompact(avgRev)} zł/mies.`
+              )
+            : null,
+          hasEstMonths
+            ? h(
+                "span",
+                { className: "ytcal-ca-foot-est" },
+                h("span", { className: "ytcal-ca-estswatch", "aria-hidden": "true" }),
+                "Estymowane"
+              )
+            : null,
+          h(
+            "span",
+            null,
+            "Szacunek brutto z reklam i YT Premium na podstawie publikacji z ostatnich 12 mies. (bez współprac sponsorskich)."
+          )
         )
       );
 

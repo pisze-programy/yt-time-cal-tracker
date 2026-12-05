@@ -14,7 +14,7 @@ window.YTCAL_FEATURES = {
   channelAuditConfig: {
     delayMs: 500,          // polite delay between innertube requests (ms)
     jitterMs: 150,         // random ± jitter (ms)
-    maxPagesPerTab: 25,    // safety cap per tab (~750 videos / ~1200 shorts)
+    maxPagesPerTab: 12,    // safety cap per tab (~360 videos / ~576 shorts); older months are extrapolated
     sampleCount: 5,        // player probes for category, market & auto-dubbing detection
     cacheTtlHours: 8760,   // local cache TTL per channelId (365 days; refresh manually via "Odśwież")
   },
