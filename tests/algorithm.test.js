@@ -1915,6 +1915,153 @@ ok(!window.YTCAL.verdictShouldBlur("Low", null), "null hidden -> no blur");
       eq(disabledTile._thumb.querySelector(".ytcal-thumb-badge .ytcal-badge"), null, "scoreBadge:false does not render thumb badge");
     }
 
+    {
+      // 7. Home Shorts shelf blur (ytd-rich-section-renderer[page-subtype="home"] with is-shorts).
+      const vm = require("vm");
+
+      const makeSection = ({ isShorts = true, firstShortHref = "/shorts/h-Ut8WHRHD0" } = {}) => {
+        const classes = new Set();
+        const children = [];
+        let state = { isShorts, firstShortHref };
+        return {
+          tagName: "YTD-RICH-SECTION-RENDERER",
+          dataset: {},
+          style: { display: "" },
+          setState(next) {
+            state = Object.assign(state, next);
+          },
+          classList: {
+            add(k) { classes.add(k); },
+            remove(k) { classes.delete(k); },
+            contains(k) { return classes.has(k); },
+            toggle(k, force) {
+              if (force === undefined) {
+                if (classes.has(k)) classes.delete(k);
+                else classes.add(k);
+              } else if (force) classes.add(k);
+              else classes.delete(k);
+            },
+          },
+          getAttribute(name) {
+            return name === "page-subtype" ? "home" : null;
+          },
+          appendChild(node) {
+            node.remove = () => {
+              const i = children.indexOf(node);
+              if (i >= 0) children.splice(i, 1);
+            };
+            children.push(node);
+            return node;
+          },
+          querySelector(sel) {
+            if (sel === ".ytcal-overlay" || sel === ".ytcal-actions") {
+              const cls = sel.slice(1);
+              return children.find((ch) => ch.className === cls) || null;
+            }
+            if (sel.includes("ytd-rich-shelf-renderer[is-shorts]")) {
+              return state.isShorts ? {} : null;
+            }
+            if (sel.includes('a[href*="/shorts/"]') && state.firstShortHref) {
+              return { getAttribute: () => state.firstShortHref };
+            }
+            return null;
+          },
+        };
+      };
+
+      const makeDomNode = (tag) => {
+        const listeners = {};
+        return {
+          tagName: tag.toUpperCase(),
+          className: "",
+          children: [],
+          setAttribute() {},
+          appendChild(ch) { this.children.push(ch); return ch; },
+          append(...chs) { this.children.push(...chs); },
+          addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+          click() { (listeners.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {}, currentTarget: this })); },
+          querySelectorAll() { return []; },
+        };
+      };
+
+      const runShortsQF = ({ flags = {}, sections = [] } = {}) => {
+        const qfCtx = vm.createContext({
+          Date,
+          URL,
+          URLSearchParams,
+          Set,
+          WeakMap,
+          WeakSet,
+          Map,
+          console: { log() {}, warn() {}, error() {} },
+          location: { origin: "https://www.youtube.com", pathname: "/" },
+          localStorage: { getItem: () => null, setItem() {} },
+          document: {
+            body: null,
+            createElement: (tag) => makeDomNode(tag),
+            createElementNS: (_ns, tag) => makeDomNode(tag),
+            querySelector: () => null,
+            querySelectorAll: (sel) => (sel.includes('page-subtype="home"') ? sections : []),
+            contains: () => false,
+            addEventListener() {},
+          },
+          addEventListener() {},
+          YTCAL_FEATURES: Object.assign({ qualityFilter: true, verdictFilter: false }, flags),
+          YTCAL: { core: c },
+        });
+        qfCtx.window = qfCtx;
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "content", "tile-scanner.js"), "utf8"), qfCtx);
+        vm.runInContext(
+          fs.readFileSync(path.join(__dirname, "..", "content", "features", "quality-filter.js"), "utf8"),
+          qfCtx
+        );
+        const feat = new qfCtx.YTCAL.QualityFilterFeature();
+        const scanCtx = { items: [], getMeta: () => ({ views: null, ageHours: null, durationSec: null }) };
+        feat.scan(scanCtx);
+        return { feat, scanCtx };
+      };
+
+      const shortsSec = makeSection({ isShorts: true, firstShortHref: "/shorts/h-Ut8WHRHD0" });
+      const newsSec = makeSection({ isShorts: false, firstShortHref: null });
+      ok(c.isShortsSection(shortsSec), "isShortsSection: detects home Shorts shelf");
+      ok(!c.isShortsSection(newsSec), "isShortsSection: ignores non-Shorts shelf");
+
+      const { feat: sFeat, scanCtx: sCtx } = runShortsQF({
+        flags: { blurShorts: true },
+        sections: [shortsSec, newsSec],
+      });
+      ok(shortsSec.classList.contains("ytcal-low-quality"), "shorts shelf: blurs Shorts section on home");
+      eq(shortsSec.dataset.ytcalReason, "shorts", "shorts shelf: sets data-ytcal-reason=shorts");
+      ok(Boolean(shortsSec.querySelector(".ytcal-overlay")), "shorts shelf: attaches blur overlay");
+      ok(Boolean(shortsSec.querySelector(".ytcal-actions")), "shorts shelf: attaches reveal/hide actions");
+      ok(!newsSec.classList.contains("ytcal-low-quality"), "shorts shelf: leaves non-Shorts section unblurred");
+
+      // Clicking overlay reveals Shorts section and persists across rescans.
+      shortsSec.querySelector(".ytcal-overlay").click();
+      ok(shortsSec.classList.contains("ytcal-revealed"), "shorts shelf: clicking overlay reveals section");
+      sFeat.scan(sCtx);
+      ok(shortsSec.classList.contains("ytcal-revealed"), "shorts shelf: stays revealed on rescan");
+
+      // Clicking dismiss hides the Shorts section without calling feedback API, and recycling unhides it.
+      const dismissBtn = shortsSec.querySelector(".ytcal-actions").children[1];
+      dismissBtn.click();
+      eq(shortsSec.style.display, "none", "shorts shelf: dismiss hides section");
+      shortsSec.setState({ firstShortHref: "/shorts/qWJUWinWWnQ" });
+      sFeat.scan(sCtx);
+      eq(shortsSec.style.display, "", "shorts shelf: recycled section with new Shorts unhides");
+      ok(!shortsSec.classList.contains("ytcal-revealed"), "shorts shelf: recycled section is blurred again");
+
+      // Recycling into a non-Shorts section clears blur.
+      shortsSec.setState({ isShorts: false, firstShortHref: null });
+      sFeat.scan(sCtx);
+      ok(!shortsSec.classList.contains("ytcal-low-quality"), "shorts shelf: clears blur when recycled to non-Shorts");
+
+      // Respects blurShorts: false.
+      const flagOffSec = makeSection({ isShorts: true });
+      runShortsQF({ flags: { blurShorts: false }, sections: [flagOffSec] });
+      ok(!flagOffSec.classList.contains("ytcal-low-quality"), "shorts shelf: respects blurShorts: false");
+    }
+
     console.log(`\n${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);
   })();

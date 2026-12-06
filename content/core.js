@@ -265,6 +265,18 @@
     return found ? clamp(total, 0, 100) : null;
   }
 
+  const SHORTS_SHELF_SELECTOR = [
+    "ytd-rich-shelf-renderer[is-shorts]",
+    "ytd-reel-shelf-renderer",
+    "ytm-shorts-lockup-view-model",
+    "ytm-shorts-lockup-view-model-v2",
+  ].join(",");
+
+  function isShortsSection(el) {
+    if (!el || typeof el.querySelector !== "function") return false;
+    return !!el.querySelector(SHORTS_SHELF_SELECTOR);
+  }
+
   function isShort(el) {
     return (
       !!el.querySelector('a[href*="/shorts/"]') ||
@@ -1989,6 +2001,7 @@
     getVideoId,
     getTileId,
     getWatchedPercent,
+    isShortsSection,
     isShort,
     extractMetadata,
     createScanContext,

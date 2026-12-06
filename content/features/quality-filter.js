@@ -27,6 +27,10 @@
     return !window.YTCAL_FEATURES || window.YTCAL_FEATURES.blurPlaylists !== false;
   }
 
+  function blurShortsOn() {
+    return !window.YTCAL_FEATURES || window.YTCAL_FEATURES.blurShorts !== false;
+  }
+
   function isPlaylistsPage() {
     return typeof location !== "undefined" && /\/playlists\/?$/i.test(location.pathname || "");
   }
@@ -99,6 +103,7 @@
 
   YTCAL.QualityFilterFeature = class extends YTCAL.TileFeature {
     #revealed = new Set();
+    #revealedSections = new WeakSet();
     #hidden = new Set(loadHidden());
     #bar = null;
     #listenersBound = false;
@@ -123,6 +128,7 @@
 
     scan(ctx) {
       this.#scan(ctx);
+      this.#scanShortsShelves();
       this.#ensureBar();
     }
 
@@ -330,15 +336,76 @@
       }
     }
 
-    #renderActions(el) {
+    #shortsSectionKey(el) {
+      const vid = YTCAL.core.getVideoId(el);
+      return vid ? `shorts:${vid}` : null;
+    }
+
+    #scanShortsShelves() {
+      if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+      const core = YTCAL.core;
+      const sections = document.querySelectorAll('ytd-rich-section-renderer[page-subtype="home"]');
+      for (const el of sections) {
+        const isShorts = typeof core.isShortsSection === "function" && core.isShortsSection(el);
+        const key = isShorts ? this.#shortsSectionKey(el) : null;
+
+        if (el.dataset.ytcalDismissedId && el.dataset.ytcalDismissedId !== (key || "")) {
+          delete el.dataset.ytcalDismissedId;
+          if (el.style && el.style.display === "none") el.style.display = "";
+        }
+
+        if (!isShorts || !blurShortsOn()) {
+          if (el.dataset.ytcalReason === "shorts") {
+            this.#clearBlur(el);
+            el.classList.remove("ytcal-revealed");
+            this.#revealedSections.delete(el);
+          }
+          continue;
+        }
+
+        const revealed = Boolean((key && this.#revealed.has(key)) || this.#revealedSections.has(el));
+        el.classList.toggle("ytcal-revealed", revealed);
+        el.dataset.ytcalReason = "shorts";
+        el.classList.add("ytcal-low-quality");
+        if (!el.querySelector(".ytcal-actions")) {
+          this.#renderActions(el, {
+            dismissLabel: "Hide",
+            onReveal: () => {
+              const k = this.#shortsSectionKey(el);
+              el.classList.add("ytcal-revealed");
+              if (k) this.#revealed.add(k);
+              else this.#revealedSections.add(el);
+            },
+            onDismiss: () => {
+              const k = this.#shortsSectionKey(el);
+              el.dataset.ytcalDismissedId = k || "__shorts__";
+              el.style.display = "none";
+              if (k) this.#revealed.delete(k);
+              this.#revealedSections.delete(el);
+            },
+          });
+        }
+      }
+    }
+
+    #renderActions(el, { dismissLabel = "Not interested", onReveal, onDismiss } = {}) {
       if (el.querySelector(".ytcal-actions")) return;
+
+      const handleReveal = () => {
+        if (onReveal) onReveal();
+        else this.#reveal(el, this.#tileKey(el));
+      };
+      const handleDismiss = (btn) => {
+        if (onDismiss) onDismiss(btn);
+        else this.#dismiss(el, this.#tileKey(el), btn);
+      };
 
       const overlay = document.createElement("div");
       overlay.className = "ytcal-overlay";
       overlay.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        this.#reveal(el, this.#tileKey(el));
+        handleReveal();
       });
 
       const actions = document.createElement("div");
@@ -352,18 +419,18 @@
       revealBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        this.#reveal(el, this.#tileKey(el));
+        handleReveal();
       });
 
       const dismissBtn = document.createElement("button");
       dismissBtn.className = "ytcal-btn ytcal-dismiss";
-      dismissBtn.title = "Not interested";
-      dismissBtn.setAttribute("aria-label", "Not interested");
+      dismissBtn.title = dismissLabel;
+      dismissBtn.setAttribute("aria-label", dismissLabel);
       dismissBtn.appendChild(createSvg(DISMISS_PATH));
       dismissBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        this.#dismiss(el, this.#tileKey(el), e.currentTarget);
+        handleDismiss(e.currentTarget);
       });
 
       actions.append(revealBtn, dismissBtn);

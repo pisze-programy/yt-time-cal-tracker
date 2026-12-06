@@ -119,6 +119,7 @@ html.ytcal-idle .ytcal-low-quality {
 }
 
 .ytcal-low-quality.ytcal-revealed .ytcal-overlay,
+[data-ytcal-reason="shorts"].ytcal-revealed > .ytcal-actions,
 :not(.ytcal-low-quality) > .ytcal-overlay,
 :not(.ytcal-low-quality) > .ytcal-actions {
   display: none !important;

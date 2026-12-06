@@ -24,6 +24,8 @@ window.YTCAL_FEATURES = {
   hidePlayables: true,
   // Blurs playlist and YouTube Mix tiles (stacked thumbnails) with reveal/dismiss actions.
   blurPlaylists: true,
+  // Blurs the Shorts shelf on the home feed with reveal/hide actions.
+  blurShorts: true,
   // Blurs videos watched past watchedMinPercent (red progress bar) with reveal/dismiss actions.
   blurWatched: true,
   watchedMinPercent: 80,
